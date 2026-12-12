@@ -1,20 +1,21 @@
 rules_version = '2';
 
-// Family OS — שלב 2. אין authentication (זה שלב 3).
-// גישה מותרת רק לנתיב המשפחתי הקבוע, וחסומה בכל מקום אחר.
-// זה מצמצם את משטח החשיפה לנתיב אחד לא-מנוחש — לא הגנה ברמת משתמש.
+// Family OS — דורש session של Firebase Auth (אנונימי או Google) לכל קריאה/כתיבה.
+// (Family_OS_Firestore_Security_Rules_Brief.md). אין allowlist לפי email/UID — מורן משתמשת בלי Google Sign-In.
+// מגבלה ידועה: מי שמחזיק את ה-apiKey הציבורי יכול ליצור session אנונימי בעצמו. זה חוסם גישה ישירה בלי
+// התחברות, לא תוקף נחוש — לשם כך נדרשים App Check או allowlist.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // הנתיב המשפחתי האמיתי.
     match /families/fam_fd8a2e611ce12ff0e8bce649/{document=**} {
-      allow read, write: if true;
+      allow read, write: if request.auth != null;
     }
 
     // מרחב חול לבדיקות בלבד (?fam=test_...). מבודד מהנתיב האמיתי.
     match /families/{fam}/{document=**} {
-      allow read, write: if fam.matches('test_[a-zA-Z0-9_-]+');
+      allow read, write: if request.auth != null && fam.matches('test_[a-zA-Z0-9_-]+');
     }
 
     // כל השאר חסום.
