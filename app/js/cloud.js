@@ -76,30 +76,44 @@ export async function isInitialized() {
 
 // ---- listeners (זמן אמת, בלי polling) ----
 
-// Firestore מבטל listener לצמיתות אחרי permission-denied (למשל לפני שה-session הוקם). נרשמים מחדש כשיש session.
+// Firestore מבטל listener לצמיתות אחרי permission-denied (אין session, או session שהכללים לא מאשרים).
+// נרשמים מחדש בהשהיה הולכת וגדלה, ומיד כשמשתמש מתחלף (retryListeners).
+const deadListeners = new Set();
+let onAccess = () => {};
+export function setAccessHandler(fn) { onAccess = fn; } // fn(denied) — להצגת "צריך להתחבר"
+export function retryListeners() { [...deadListeners].forEach((retry) => retry()); }
+
 function resilientSnapshot(label, ref, options, next) {
   let unsub = () => {};
   let stopped = false;
   let delay = 1000;
+  let timer = null;
+  const retry = () => {
+    if (!deadListeners.delete(retry)) return;
+    clearTimeout(timer);
+    start();
+  };
   const start = () => {
     if (stopped) return;
     unsub = onSnapshot(
       ref,
       options,
       (snap) => {
-        if (!snap.metadata.fromCache) delay = 1000;
+        if (!snap.metadata.fromCache) { delay = 1000; onAccess(false); }
         next(snap);
       },
       (err) => {
         console.warn(`listen ${label} error:`, err && err.code);
         if (err.code !== "permission-denied" && err.code !== "unauthenticated") return;
-        setTimeout(() => whenSession().then(start), delay);
+        onAccess(true);
+        deadListeners.add(retry);
+        timer = setTimeout(() => whenSession().then(retry), delay);
         delay = Math.min(delay * 2, 60000);
       }
     );
   };
   start();
-  return () => { stopped = true; unsub(); };
+  return () => { stopped = true; deadListeners.delete(retry); clearTimeout(timer); unsub(); };
 }
 
 export function listenCollection(name, cb, onMeta) {

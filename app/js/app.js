@@ -9,8 +9,8 @@ import {
 import { openItemForm, bulkAddShoppingItems, migrateLegacyInStockShoppingItems, quickAddTask, quickAddShoppingItem } from "./forms.js";
 import { initNotifications, setToastHandler, checkAll as checkNotifications } from "./notifications.js";
 import { toast } from "./toast.js";
-import { deviceLabel } from "./cloud.js";
-import { initAuth, signIn, signOutUser, currentUserName, ensureSession } from "./auth.js";
+import { deviceLabel, setAccessHandler, retryListeners } from "./cloud.js";
+import { initAuth, signIn, signOutUser, currentUser, currentUserName, ensureSession } from "./auth.js";
 import { initCalendar } from "./calendar.js";
 import { initDrive } from "./drive.js";
 import { initPush } from "./push.js";
@@ -31,9 +31,29 @@ async function registerSW() {
   }
 }
 
+// הכללים מאשרים רק חשבון מורשה. כשהגישה נדחית — חייבים לומר את זה: אחרת האפליקציה נראית תקינה (מה-cache) ושום שינוי לא נשמר.
+let accessDenied = false;
+function renderAccess() {
+  const banner = document.getElementById("accessBanner");
+  if (!banner) return;
+  banner.hidden = !accessDenied;
+  const signedIn = !!currentUser();
+  document.getElementById("accessText").textContent = signedIn
+    ? "לחשבון הזה אין גישה לנתונים. התנתקו והתחברו עם החשבון המורשה."
+    : "צריך להתחבר עם Google כדי לראות ולשמור נתונים. עד אז שינויים לא נשמרים.";
+  document.getElementById("accessSignIn").hidden = signedIn;
+}
+function setAccessDenied(denied) {
+  if (denied === accessDenied) return;
+  accessDenied = denied;
+  renderAccess();
+  updateSyncLine();
+}
+
 function updateSyncLine() {
   const el = document.getElementById("storageLine");
   if (!el) return;
+  if (accessDenied) { el.textContent = "אין גישה — הנתונים לא מסתנכרנים"; return; }
   if (!state.sync.ready) { el.textContent = "טוען מהענן…"; return; }
   const n = state.tasks.length + state.routines.length + state.projects.length + state.shopping.length;
   if (state.sync.pending) el.textContent = `${n} פריטים · שומר…`;
@@ -65,6 +85,8 @@ function renderAuth(user) {
     box.hidden = true;
   }
   renderAll(); // טאב "שוק ההון" ובלוק ההגדרות תלויים במשתמש המחובר
+  renderAccess();
+  retryListeners(); // משתמש התחלף — האזנות שנדחו קודם נרשמות מחדש מיד
 }
 
 function wireAuth() {
@@ -286,6 +308,8 @@ async function main() {
   wireTaskSearch();
   wireOverlay();
   wireAuth();
+  setAccessHandler(setAccessDenied);
+  document.getElementById("accessSignIn").addEventListener("click", () => document.getElementById("signInBtn").click());
   initAuth(renderAuth).catch((e) => console.warn("initAuth failed:", e));
 
   await ensureSession(); // ה-Security Rules דורשות session (אנונימי או Google) לפני גישה ל-Firestore

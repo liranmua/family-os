@@ -464,3 +464,7 @@ html[dir="ltr"] .mk-range-dot { transform: translateX(-50%); }
 .pn-notes-input { width: 100%; min-height: 70px; box-sizing: border-box; font-family: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid #E5E2DB; border-radius: 8px; resize: vertical; }
 .pn-notes-input:focus { outline: 2px solid var(--accent-fin); outline-offset: 1px; }
 .pn-notes-actions { display: flex; gap: 8px; margin-top: 6px; }
+
+/* ---- אין גישה לנתונים (צריך להתחבר עם חשבון מורשה) ---- */
+.access-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; background: rgba(214,69,69,.12); border: 1px solid rgba(214,69,69,.35); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; font-weight: 600; color: #8a2424; }
+.access-banner[hidden] { display: none; }
