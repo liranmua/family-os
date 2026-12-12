@@ -1,12 +1,14 @@
-// Family OS — Google Sign-In (שלב 3, צעד 1: זיהוי בלבד).
+// Family OS — Firebase Auth: session אנונימי לכל מכשיר + Google Sign-In אופציונלי.
 //
-// בצעד הזה ההתחברות לא חוסמת כלום — הנתונים עדיין נטענים דרך הנתיב המשפחתי הקבוע.
-// המטרה: ששני הצדדים יתחברו לפחות פעם אחת, ורק אז נהדק את ה-Security Rules.
+// ה-Security Rules דורשות request.auth != null (Family_OS_Firestore_Security_Rules_Brief.md), לכן כל מכשיר מקבל
+// אוטומטית session אנונימי — בלי שום פעולה של המשתמש (מורן לא מחוברת ל-Google וממשיכה לעבוד כרגיל).
+// מבחינת הממשק משתמש אנונימי = "לא מחובר": currentUser() מחזיר null, בדיוק כמו קודם.
 
-import { app } from "./firebase.js";
+import { app, db } from "./firebase.js";
+import { waitForPendingWrites } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
-  signOut, onAuthStateChanged,
+  signInAnonymously, onAuthStateChanged,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
 export const auth = getAuth(app);
@@ -22,14 +24,51 @@ export function currentUserName(fallback) {
   return fallback;
 }
 
+// ---- session (אנונימי או Google) ----
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let _anonInFlight = null;
+
+function signInAnonIfNeeded() {
+  if (!_anonInFlight) {
+    _anonInFlight = (async () => {
+      await auth.authStateReady(); // session שמור (אנונימי/Google) משוחזר גם אופליין
+      if (auth.currentUser) return;
+      // כתיבות אופליין שנעשו לפני שהיה session שמורות בתור של "לא מחובר" — שולחים אותן לפני החלפת הזהות.
+      await Promise.race([waitForPendingWrites(db).catch(() => {}), sleep(4000)]);
+      if (!auth.currentUser) await signInAnonymously(auth);
+    })()
+      .catch((e) => console.warn("anonymous sign-in failed:", e && e.code))
+      .finally(() => { _anonInFlight = null; });
+  }
+  return _anonInFlight;
+}
+
+// נפתר כשיש session כלשהו. אם ההתחברות נכשלת (למשל אין רשת) — ממשיך לנסות.
+export async function whenSession() {
+  let delay = 2000;
+  for (;;) {
+    await signInAnonIfNeeded();
+    if (auth.currentUser) return;
+    await Promise.race([sleep(delay), new Promise((r) => window.addEventListener("online", r, { once: true }))]);
+    delay = Math.min(delay * 2, 30000);
+  }
+}
+
+// לטעינה הראשונה: ממתין ל-session, אבל לא תוקע את האפליקציה (אופליין בפתיחה ראשונה).
+export function ensureSession(timeoutMs = 8000) {
+  return Promise.race([whenSession(), sleep(timeoutMs)]);
+}
+
 export async function initAuth(onChange) {
   // אם חזרנו מ-redirect (מובייל) — נצרוך את התוצאה כדי לתפוס שגיאות
   try { await getRedirectResult(auth); } catch (e) { console.warn("redirect result:", e && e.code); }
 
   onAuthStateChanged(auth, (user) => {
-    _currentUser = user
+    _currentUser = user && !user.isAnonymous
       ? { uid: user.uid, email: user.email, displayName: user.displayName, photoURL: user.photoURL }
       : null;
+    if (!user) whenSession(); // למשל המשתמש נמחק/בוטל בשרת
     onChange(_currentUser);
   });
 }
@@ -50,6 +89,7 @@ export async function signIn() {
   }
 }
 
+// "התנתקות" = חזרה ל-session אנונימי, ישירות — בלי רגע ביניים לא מאומת (שבו הכללים היו מנתקים את ההאזנות).
 export async function signOutUser() {
-  await signOut(auth);
+  await signInAnonymously(auth);
 }

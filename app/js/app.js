@@ -10,7 +10,7 @@ import { openItemForm, bulkAddShoppingItems, migrateLegacyInStockShoppingItems, 
 import { initNotifications, setToastHandler, checkAll as checkNotifications } from "./notifications.js";
 import { toast } from "./toast.js";
 import { deviceLabel } from "./cloud.js";
-import { initAuth, signIn, signOutUser, currentUserName } from "./auth.js";
+import { initAuth, signIn, signOutUser, currentUserName, ensureSession } from "./auth.js";
 import { initCalendar } from "./calendar.js";
 import { initDrive } from "./drive.js";
 import { initPush } from "./push.js";
@@ -85,7 +85,9 @@ function wireAuth() {
       toast(map[res.code] || ("התחברות נכשלה: " + res.code), 6000);
     }
   });
-  document.getElementById("signOutBtn").addEventListener("click", () => signOutUser());
+  document.getElementById("signOutBtn").addEventListener("click", () =>
+    signOutUser().catch(() => toast("אי אפשר להתנתק בלי חיבור לרשת — נסו שוב.", 5000))
+  );
 }
 
 // ---- ניווט: חזרה ----
@@ -286,6 +288,7 @@ async function main() {
   wireAuth();
   initAuth(renderAuth).catch((e) => console.warn("initAuth failed:", e));
 
+  await ensureSession(); // ה-Security Rules דורשות session (אנונימי או Google) לפני גישה ל-Firestore
   await loadState();
   wireFilters();
   onStateChange();

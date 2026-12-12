@@ -1,9 +1,7 @@
 // Family OS — אתחול Firebase (Firestore + Auth).
 //
-// שלב 3: מוסיפים Google Sign-In. בצעד הראשון ה-Sign-In הוא זיהוי בלבד וה-Security
-// Rules עדיין פתוחות לנתיב המשפחתי הקבוע (עובד במקביל). ההידוק לרשימת מיילים סגורה
-// קורה רק אחרי ששני הצדדים התחברו לפחות פעם אחת. firebaseConfig הוא מזהה ציבורי
-// של אפליקציית קליינט — מותר שיהיה בקוד.
+// ה-Security Rules דורשות session של Firebase Auth (אנונימי לכל מכשיר, או Google) — ראו auth.js.
+// אין allowlist לפי מייל. firebaseConfig הוא מזהה ציבורי של אפליקציית קליינט — מותר שיהיה בקוד.
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {

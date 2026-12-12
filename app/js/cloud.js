@@ -3,6 +3,7 @@
 // ה-SDK (מוגדר ב-firebase.js) נותן את הקאש המקומי + תור כתיבות אופליין.
 
 import { db, familyCol, familyDoc } from "./firebase.js";
+import { whenSession } from "./auth.js";
 import {
   doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, runTransaction,
   writeBatch, serverTimestamp,
@@ -75,23 +76,44 @@ export async function isInitialized() {
 
 // ---- listeners (זמן אמת, בלי polling) ----
 
+// Firestore מבטל listener לצמיתות אחרי permission-denied (למשל לפני שה-session הוקם). נרשמים מחדש כשיש session.
+function resilientSnapshot(label, ref, options, next) {
+  let unsub = () => {};
+  let stopped = false;
+  let delay = 1000;
+  const start = () => {
+    if (stopped) return;
+    unsub = onSnapshot(
+      ref,
+      options,
+      (snap) => {
+        if (!snap.metadata.fromCache) delay = 1000;
+        next(snap);
+      },
+      (err) => {
+        console.warn(`listen ${label} error:`, err && err.code);
+        if (err.code !== "permission-denied" && err.code !== "unauthenticated") return;
+        setTimeout(() => whenSession().then(start), delay);
+        delay = Math.min(delay * 2, 60000);
+      }
+    );
+  };
+  start();
+  return () => { stopped = true; unsub(); };
+}
+
 export function listenCollection(name, cb, onMeta) {
-  return onSnapshot(
-    familyCol(name),
-    { includeMetadataChanges: true },
-    (snap) => {
-      const rows = snap.docs
-        .filter((d) => d.id !== "_placeholder")
-        .map((d) => ({ ...d.data(), id: d.id }));
-      cb(rows);
-      if (onMeta) onMeta({ fromCache: snap.metadata.fromCache, pending: snap.metadata.hasPendingWrites });
-    },
-    (err) => console.warn(`listen ${name} error:`, err)
-  );
+  return resilientSnapshot(name, familyCol(name), { includeMetadataChanges: true }, (snap) => {
+    const rows = snap.docs
+      .filter((d) => d.id !== "_placeholder")
+      .map((d) => ({ ...d.data(), id: d.id }));
+    cb(rows);
+    if (onMeta) onMeta({ fromCache: snap.metadata.fromCache, pending: snap.metadata.hasPendingWrites });
+  });
 }
 
 export function listenMeta(key, cb) {
-  return onSnapshot(familyDoc("meta", key), (snap) => {
+  return resilientSnapshot(`meta/${key}`, familyDoc("meta", key), {}, (snap) => {
     cb(snap.exists() ? snap.data().value : null);
   });
 }
