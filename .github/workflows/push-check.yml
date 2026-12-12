@@ -7,6 +7,8 @@ name: Family OS push notifications
 # Cloud Functions המתוזמנות של Firebase עצמו.
 
 on:
+  # הטריגר העיקרי: workflow_dispatch כל 5 דקות מ-Google Apps Script (scripts/push-trigger.gs).
+  # ה-schedule נשאר כגיבוי בלבד (למשל אם הטוקן של ה-Apps Script פג).
   schedule:
     # דקות "לא עגולות" (GitHub מצמצם הרצות בשעות עומס, בעיקר בתחילת שעה). בפועל מופעל רק כמה פעמים ביממה — ראו send-push.mjs.
     - cron: "7,22,37,52 * * * *"

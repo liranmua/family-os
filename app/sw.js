@@ -32,7 +32,7 @@ messaging.onBackgroundMessage((payload) => {
   });
 });
 
-const CACHE = "family-os-v29";
+const CACHE = "family-os-v30";
 const SHELL = [
   "./",
   "./index.html",
@@ -84,8 +84,11 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(request)
       .then((resp) => {
-        const copy = resp.clone();
-        caches.open(CACHE).then((c) => c.put(request, copy)).catch(() => {});
+        // רק תשובות תקינות נכנסות ל-cache — לא 401 (דף הכניסה של שער הסיסמה) ולא שגיאות, שהיו דורסות עותק אופליין טוב.
+        if (resp.ok) {
+          const copy = resp.clone();
+          caches.open(CACHE).then((c) => c.put(request, copy)).catch(() => {});
+        }
         return resp;
       })
       .catch(() => caches.match(request).then((r) => r || caches.match("./index.html")))

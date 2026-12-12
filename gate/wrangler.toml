@@ -1,0 +1,10 @@
+# Family OS — שער כניסה. פריסה: `npx wrangler deploy` מתוך התיקייה הזו.
+# הסיסמה: `npx wrangler secret put FAMILY_PASSWORD` (לא בקובץ הזה ולא ב-git).
+name = "family-os-gate"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ORIGIN = "https://liranmua.github.io/family-os"
