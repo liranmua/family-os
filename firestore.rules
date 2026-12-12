@@ -1,21 +1,21 @@
 rules_version = '2';
 
-// Family OS — דורש session של Firebase Auth (אנונימי או Google) לכל קריאה/כתיבה.
-// (Family_OS_Firestore_Security_Rules_Brief.md). אין allowlist לפי email/UID — מורן משתמשת בלי Google Sign-In.
-// מגבלה ידועה: מי שמחזיק את ה-apiKey הציבורי יכול ליצור session אנונימי בעצמו. זה חוסם גישה ישירה בלי
-// התחברות, לא תוקף נחוש — לשם כך נדרשים App Check או allowlist.
+// Family OS — רק החשבון של לירן (Google Sign-In) קורא וכותב.
+// session אנונימי (ברירת המחדל באפליקציה עד שמתחברים) כבר לא מספיק. התחברות אימייל+סיסמה כבויה בפרויקט,
+// כך שה-claim של המייל מגיע רק מ-Google. scripts/send-push.mjs משתמש ב-Admin SDK ולא מושפע מהכללים.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // הנתיב המשפחתי האמיתי.
     match /families/fam_fd8a2e611ce12ff0e8bce649/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && request.auth.token.email == "liranmua@gmail.com";
     }
 
     // מרחב חול לבדיקות בלבד (?fam=test_...). מבודד מהנתיב האמיתי.
     match /families/{fam}/{document=**} {
-      allow read, write: if request.auth != null && fam.matches('test_[a-zA-Z0-9_-]+');
+      allow read, write: if request.auth != null && request.auth.token.email == "liranmua@gmail.com"
+                         && fam.matches('test_[a-zA-Z0-9_-]+');
     }
 
     // כל השאר חסום.
