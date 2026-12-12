@@ -25,7 +25,7 @@
 2. התחברות (נפתח דפדפן לאישור), מתוך תיקיית הפרויקט:
 
 ```bash
-cd gate && npx wrangler login
+cd gate; npx wrangler login
 ```
 
 3. פריסה — מדפיסה את הכתובת `https://family-os-gate.<sub>.workers.dev` (בפעם הראשונה ייתכן שתתבקש לבחור `<sub>`):
