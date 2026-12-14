@@ -14,7 +14,12 @@ export function showScreen(name) {
     const el = document.getElementById("screen-" + s);
     if (el) el.hidden = s !== name;
   });
-  document.querySelectorAll(".sidebar-link").forEach((b) => b.classList.toggle("active", b.dataset.go === name));
+  document.querySelectorAll(".sidebar-link").forEach((b) => {
+    const on = b.dataset.go === name;
+    b.classList.toggle("active", on);
+    if (on) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   window.scrollTo(0, 0);
   if (prev !== name) _onEnter(name);
 }

@@ -3,7 +3,7 @@
 
 import { state, upsert, remove } from "./state.js";
 import {
-  CATEGORY_COLOR, PEOPLE, ASSIGNABLE_NAMES, EMAIL_TO_NAME, STATUS_LABEL, STATUS_CLASS, TYPE_META, SHOP_STORE_TYPES, DAY_NAMES,
+  CATEGORY_COLOR, PEOPLE, STATUS_LABEL, STATUS_CLASS, TYPE_META, SHOP_STORE_TYPES, DAY_NAMES,
   formatDateDisplay, todayStr, esc, isTaskSnoozed, isTaskUrgent, isValidityUrgent, isCheckDue, validityLabel, daysUntil,
 } from "./constants.js";
 import { deviceLabel } from "./cloud.js";
@@ -13,7 +13,6 @@ import {
   openProjectDetail, refreshProjectDetailIfOpen, openCalendarSettingsForm, markShoppingItemBought,
 } from "./forms.js";
 import { showScreen } from "./nav.js";
-import { currentUser } from "./auth.js";
 import {
   isConnected as calIsConnected, getEvents as calGetEvents, getLastFetchedAt as calGetLastFetchedAt,
   getLastError as calGetLastError, connectCalendar, fetchEvents as calFetchEvents, disconnectCalendar,
@@ -24,6 +23,8 @@ import { canSeeMarket, renderMarket, refreshMarket, clearMarketData, setMarketRe
 import { canSeePension, renderPension, refreshPension, clearPensionData, setPensionRerender } from "./pension.js";
 import { getPensionSheetId as driveGetPensionSheetId, getPensionSheetName as driveGetPensionSheetName, pickPensionSheet as drivePickPensionSheet } from "./drive.js";
 import { isPushSupported, isPushGranted, getPushError as pushGetError, enablePush } from "./push.js";
+import { renderHub, renderHomeMetrics, setHomeHandlers } from "./home.js";
+export { renderHub };
 
 let activeCategoryFilter = "";
 export function setCategoryFilter(v) { activeCategoryFilter = v; }
@@ -53,102 +54,6 @@ export function todaysCompletion(routineId) {
 }
 
 // ---- KPIs ----
-
-// ---- Home (מסך ראשי): תמונת-יום מאוחדת אחת, כרונולוגית ----
-// ממזגת 3 מקורות: אירועי Google Calendar אמיתיים (של היום) + בלוקים מהלוח השבועי הפנימי
-// (חלים על היום, לפי dayOfWeek) + משימות דחופות (אותה לוגיקה בדיוק כמו renderTasksDashboard).
-// הרחבה של אותו רעיון מיזוג כמו renderCalendarAgenda — רק חלון "היום" בלבד, ומקור שלישי (משימות).
-// לחיצה על פריט מנווטת למסך האזור הרלוונטי, לא פותחת עריכה/מודאל מהבית.
-
-// המשתמש המחובר -> שם מוכר ("לירן"/"מורן"), לצורך סדר עדיפות אישי. null אם לא ידוע/לא מחובר.
-function currentPersonName() {
-  const u = currentUser();
-  if (!u || !u.email) return null;
-  return EMAIL_TO_NAME[u.email] || null;
-}
-function otherPersonName(me) {
-  return ASSIGNABLE_NAMES.find((n) => n !== me) || null;
-}
-
-function homeGroupHtml(title, items) {
-  if (!items.length) return "";
-  // תוקף שמתקרב עולה בדירוג: באותה שעה, משימה עם פחות ימים לתוקף קודמת (rank קטן = דחוף יותר).
-  const sorted = [...items].sort((a, b) => a.sortKey.localeCompare(b.sortKey) || (a.rank ?? 9999) - (b.rank ?? 9999));
-  return `
-    <div class="urgent-group">
-      <div class="ug-head">${esc(title)}</div>
-      ${sorted
-        .map(
-          (it) => `
-        <button class="urgent-item" data-go="${it.go}">
-          <span class="ui-name">${esc(it.title)}${it.tag ? `<span class="block-badge">${esc(it.tag)}</span>` : ""}</span>
-          <span class="ui-meta">${esc(it.time)}</span>
-        </button>`
-        )
-        .join("")}
-    </div>`;
-}
-
-export function renderHub() {
-  const el = document.getElementById("homeAgenda");
-  if (!el) return;
-
-  const today = todayStr();
-  const dow = new Date().getDay();
-  const me = currentPersonName();
-
-  // מקור 1: אירועי יומן אמיתיים של היום — מוצג רק היומן של הצופה עצמו, אז תמיד "שלו".
-  const events = calIsConnected()
-    ? calGetEvents()
-        .filter((ev) => (ev.start || "").slice(0, 10) === today)
-        .map((ev) => ({ sortKey: fmtEventTime(ev) === "כל היום" ? "00:00" : (ev.start || "").slice(11, 16) || "00:00", time: fmtEventTime(ev), title: ev.title, go: "calendar", owner: me }))
-    : [];
-
-  // מקור 2: בלוקים מהלוח השבועי הפנימי שחלים היום (לעולם לא נכתבים ל-Google — ראו renderCalendarAgenda).
-  const blocks = state.weeklyBlocks
-    .filter((b) => b.dayOfWeek === dow)
-    .map((b) => ({
-      sortKey: b.startTime || "00:00",
-      time: [b.startTime, b.endTime].filter(Boolean).join("–") || "כל היום",
-      title: b.title, go: "calendar", owner: b.leader, tag: "🏠 פנימי",
-    }));
-
-  // מקור 3: משימות דחופות — אותה לוגיקה בדיוק כמו renderTasksDashboard (לא הגדרה חדשה).
-  // isTaskUrgent = פתוחה, לא "ממתין" שקט, ויש יעד שהגיע / דחוף / תוקף בטווח 14 יום (constants.js).
-  const tasks = state.tasks
-    .filter((t) => isTaskUrgent(t, today))
-    .map((t) => {
-      const byDue = (t.dueDate && t.dueDate <= today) || t.priority === "דחוף";
-      const vUrgent = isValidityUrgent(t, today);
-      const checkDue = isCheckDue(t, today);
-      // כשהדחיפות נובעת רק מהתוקף / מתאריך בדיקה שהגיע — מציגים את הסיבה; אחרת כמו קודם.
-      const time = t.dueTime || (t.dueDate && t.dueDate < today ? "באיחור"
-        : checkDue && !byDue ? "זמן לבדוק מול הגורם"
-        : !byDue && vUrgent ? validityLabel(t, today) : "ללא שעה");
-      const ranks = [vUrgent ? daysUntil(t.validUntil, today) : null, checkDue ? daysUntil(t.nextCheckDate, today) : null].filter((n) => n !== null);
-      return {
-        sortKey: t.dueTime || "00:00",
-        time,
-        title: t.name, go: "tasks", owner: t.owner,
-        tag: checkDue && !byDue ? "🔔 בדיקה" : vUrgent && !byDue ? "⏳ תוקף" : "✅ משימה",
-        rank: ranks.length ? Math.min(...ranks) : undefined,
-      };
-    });
-
-  const all = [...events, ...blocks, ...tasks];
-  let html;
-  if (me) {
-    const otherName = otherPersonName(me);
-    const mine = all.filter((it) => it.owner === me || it.go === "calendar");
-    const theirs = otherName ? all.filter((it) => it.owner === otherName) : [];
-    html = homeGroupHtml("שלך היום", mine) + (theirs.length ? homeGroupHtml(`גם היום אצל ${otherName}`, theirs) : "");
-  } else {
-    html = homeGroupHtml("היום", all);
-  }
-
-  el.innerHTML = html || `<div class="log-empty">אין כלום מיוחד היום 🎉</div>`;
-  el.querySelectorAll("[data-go]").forEach((btn) => btn.addEventListener("click", () => showScreen(btn.dataset.go)));
-}
 
 // ---- Projects ----
 
@@ -813,12 +718,24 @@ export function renderCalendarScreen() {
 // אזור הפיננסים: "מבט מהיר" (תמיד) + "📈 שוק ההון" (לירן בלבד — market.js). לכל משתמש אחר: בדיוק כמו קודם, בלי טאבים.
 // "🛡️ פנסיה וביטוח" (pension.js) — אותו מנגנון ואותה הרשאת-צפייה (לירן בלבד), נתונים בזיכרון בלבד.
 let financeSubView = "quick"; // "quick" | "market" | "pension"
-setMarketRerender(renderMarket);
-setPensionRerender(renderPension);
+// הנתונים מוצגים גם באריחי מסך הבית; המסך המלא מרונדר רק כשהטאב שלו פתוח (לא כותבים תיק ל-DOM מוסתר).
+setMarketRerender(() => { if (financeSubView === "market") renderMarket(); renderHomeMetrics(); });
+setPensionRerender(() => { if (financeSubView === "pension") renderPension(); renderHomeMetrics(); });
+setHomeHandlers({ openFinanceTab, toggleRoutine: (id) => _onRoutineToggle(id) });
+
+// כניסה לטאב בפיננסים מתוך אריח בבית.
+export function openFinanceTab(tab) {
+  showScreen("finance"); // מאפס את אזור הפיננסים
+  financeSubView = tab;
+  if (tab === "market") refreshMarket();
+  else refreshPension();
+  renderFinance();
+}
 export function resetFinanceView() {
   financeSubView = "quick";
   clearMarketData();
   clearPensionData();
+  renderHomeMetrics(); // גם האריחים בבית לא מחזיקים ערכים אחרי שהנתונים נמחקו
   renderFinance();
 }
 

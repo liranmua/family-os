@@ -50,6 +50,12 @@ function resetView() {
   flash = {};
 }
 
+// סטטוס קצר לאריח במסך הבית — אותם מונים בדיוק כמו במסך עצמו (computeMetrics), מתוך הזיכרון בלבד.
+export function getPensionSummary() {
+  const m = st.data && st.data.tracking ? computeMetrics(st.data.tracking) : null;
+  return { loaded: !!st.data, loading: st.loading, kind: st.kind, failed: st.refreshFailed, open: m ? m.open : null, urgentOpen: m ? m.urgentOpen : null };
+}
+
 export function clearPensionData() {
   st = freshState();
   resetView();

@@ -28,6 +28,21 @@ let onChange = () => {};
 
 let allCalendars = []; // [{id, summary, primary, backgroundColor}] — נטען רק כשפותחים את מסך הבחירה
 let selectedIds = null; // מערך מזהי יומנים; null = עוד לא נבחר (יקבל ברירת מחדל = הראשי בלבד)
+let calendarTypes = {}; // {calendarId: type} — לתגית הצבעונית במסך הבית (Family_OS_Home_Dashboard_Redesign_Brief.md)
+
+// סוגי יומן. "routine" (🏠) שמור לבלוקים השבועיים הפנימיים ולא נבחר ליומן Google.
+export const CALENDAR_TYPES = [
+  { key: "personal", label: "אישי" },
+  { key: "moran", label: "מורן" },
+  { key: "work", label: "עבודה" },
+  { key: "other", label: "אחר" },
+];
+export function getCalendarType(calendarId) { return calendarTypes[calendarId] || "personal"; }
+export async function setCalendarTypes(types) {
+  calendarTypes = { ...calendarTypes, ...types };
+  await setMeta("calendarTypes", calendarTypes);
+  onChange();
+}
 
 export function isConnected() { return hasGranted; }
 export function getEvents() { return events; }
@@ -60,6 +75,7 @@ export async function initCalendar(changeHandler) {
   }
   hasGranted = await getMeta("calendarGranted", false);
   selectedIds = await getMeta("calendarSelectedIds", null);
+  calendarTypes = (await getMeta("calendarTypes", null)) || {};
 
   try {
     await loadGis();
@@ -179,15 +195,20 @@ async function doFetch() {
         fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events?${params}`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         })
-          .then((r) => (r.ok ? r.json() : { items: [] }))
-          .catch(() => ({ items: [] }))
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null) // null = הקריאה נכשלה (לא "אין אירועים")
       )
     );
-    const merged = [];
-    results.forEach((data) => {
-      (data.items || []).forEach((ev) => {
+    const failed = ids.filter((_, i) => !results[i]);
+    if (failed.length === ids.length) throw new Error("all calendar requests failed"); // שומרים את האירועים הקודמים
+    // יומן שנכשל משאיר את האירועים שכבר היו לו.
+    const merged = events.filter((ev) => failed.includes(ev.calendarId));
+    results.forEach((data, i) => {
+      const calendarId = ids[i];
+      ((data && data.items) || []).forEach((ev) => {
         merged.push({
           id: ev.id,
+          calendarId,
           title: ev.summary || "(ללא כותרת)",
           start: (ev.start && (ev.start.dateTime || ev.start.date)) || "",
           allDay: !!(ev.start && ev.start.date && !ev.start.dateTime),
@@ -197,7 +218,7 @@ async function doFetch() {
     merged.sort((a, b) => a.start.localeCompare(b.start));
     events = merged;
     lastFetchedAt = new Date();
-    lastError = null;
+    lastError = failed.length ? "חלק מהיומנים לא נטענו — ייתכן שחסרים עדכונים." : null;
     await setMeta("calendarEventsCache", { events, fetchedAt: lastFetchedAt.toISOString() });
   } catch (e) {
     console.warn("calendar fetch failed:", e);

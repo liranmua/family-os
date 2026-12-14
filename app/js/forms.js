@@ -15,6 +15,7 @@ import { showScreen } from "./nav.js";
 import {
   fetchCalendarList as calFetchCalendarList, getAllCalendars as calGetAllCalendars,
   getSelectedCalendarIds as calGetSelectedCalendarIds, setSelectedCalendarIds as calSetSelectedCalendarIds,
+  CALENDAR_TYPES, getCalendarType as calGetType, setCalendarTypes as calSetTypes,
 } from "./calendar.js";
 import { pickFile as drivePickFile, getFolderId as driveGetFolderId } from "./drive.js";
 
@@ -63,9 +64,9 @@ export async function bulkAddShoppingItems(names, storeType, linkedProjectId = n
 
 // ---- כפתורי קיצור-דרך במסך הבית (Family_OS_Home_Shortcuts_Brief.md) ----
 // אותן ברירות מחדל בדיוק כמו הוספה בודדת רגילה (taskFormBody / shoppingFormBody).
-export async function quickAddShoppingItem(name, qty) {
+export async function quickAddShoppingItem(name, qty, storeType = "סופר") {
   await upsert("shopping", {
-    name, storeType: "סופר", category: null, qty: qty || "1", price: null, notes: null, status: "חסר",
+    name, storeType, category: null, qty: qty || "1", price: null, notes: null, status: "חסר",
     linkedProjectId: null, addedBy: deviceLabel(),
   });
 }
@@ -364,14 +365,19 @@ function renderCalendarSettingsBody() {
   modalEl().innerHTML = `
     <div class="modal-header"><h2>📋 יומנים מוצגים</h2><button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button></div>
     <div class="modal-body">
-      <p style="font-size:12.5px;color:var(--text-secondary)">רק אירועים מהיומנים המסומנים יוצגו באפליקציה (קריאה בלבד — לא משפיע על היומן עצמו).</p>
+      <p style="font-size:12.5px;color:var(--text-secondary)">רק אירועים מהיומנים המסומנים יוצגו באפליקציה (קריאה בלבד — לא משפיע על היומן עצמו). הסוג קובע את צבע התגית במסך הבית.</p>
       ${
         cals.length
-          ? `<div class="checkbox-group" style="flex-direction:column;align-items:flex-start;gap:10px">
+          ? `<div class="checkbox-group cal-select-list">
               ${cals
                 .map(
                   (c) => `
-                <label><input type="checkbox" class="cal-select-cb" value="${escAttr(c.id)}" ${selected.has(c.id) ? "checked" : ""}> ${esc(c.summary)}${c.primary ? " (ראשי)" : ""}</label>`
+                <div class="cal-select-row">
+                  <label><input type="checkbox" class="cal-select-cb" value="${escAttr(c.id)}" ${selected.has(c.id) ? "checked" : ""}> ${esc(c.summary)}${c.primary ? " (ראשי)" : ""}</label>
+                  <select class="cal-type-select" data-cal-id="${escAttr(c.id)}" aria-label="סוג היומן ${escAttr(c.summary)}">
+                    ${CALENDAR_TYPES.map((t) => `<option value="${t.key}" ${calGetType(c.id) === t.key ? "selected" : ""}>${t.label}</option>`).join("")}
+                  </select>
+                </div>`
                 )
                 .join("")}
             </div>`
@@ -389,6 +395,9 @@ function renderCalendarSettingsBody() {
   document.getElementById("calSettingsCancel").addEventListener("click", closeModal);
   document.getElementById("calSettingsSave").addEventListener("click", async () => {
     const ids = [...document.querySelectorAll(".cal-select-cb:checked")].map((cb) => cb.value);
+    const types = {};
+    document.querySelectorAll(".cal-type-select").forEach((s) => { types[s.dataset.calId] = s.value; });
+    await calSetTypes(types);
     await calSetSelectedCalendarIds(ids);
     closeModal();
     showToast("רשימת היומנים נשמרה");

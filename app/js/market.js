@@ -22,6 +22,14 @@ let targetsView = "type"; // "type" | "security"
 let rerender = () => {};
 export function setMarketRerender(fn) { rerender = fn; }
 
+// סטטוס קצר לאריח במסך הבית — בלי סכומים, מתוך אותו זיכרון (לא נשמר).
+export function getMarketSummary() {
+  return {
+    loaded: !!st.data, loading: st.loading, kind: st.kind, failed: st.refreshFailed,
+    dayPct: st.data && st.data.summary ? st.data.summary.dayPct : null,
+  };
+}
+
 export function clearMarketData() {
   st = { loading: false, kind: null, data: null, refreshFailed: false };
   targetsView = "type";

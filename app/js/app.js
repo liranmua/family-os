@@ -6,7 +6,8 @@ import {
   renderAll, renderTasks, setCategoryFilter, getCategoryFilter, setTaskSearchQuery, setRoutineToggleHandler,
   getActiveStoreType, resetShopCategoryState, resetFinanceView,
 } from "./render.js";
-import { openItemForm, bulkAddShoppingItems, migrateLegacyInStockShoppingItems, quickAddTask, quickAddShoppingItem } from "./forms.js";
+import { openItemForm, bulkAddShoppingItems, migrateLegacyInStockShoppingItems } from "./forms.js";
+import { wireHome, onHomeEnter } from "./home.js";
 import { initNotifications, setToastHandler, checkAll as checkNotifications } from "./notifications.js";
 import { toast } from "./toast.js";
 import { deviceLabel, setAccessHandler, retryListeners } from "./cloud.js";
@@ -46,6 +47,8 @@ function renderAccess() {
 function setAccessDenied(denied) {
   if (denied === accessDenied) return;
   accessDenied = denied;
+  state.sync.denied = denied; // מסך הבית מציג "צריך להתחבר" במקום טעינה אינסופית
+  renderAll();
   renderAccess();
   updateSyncLine();
 }
@@ -115,20 +118,6 @@ function wireAuth() {
 // ---- ניווט: חזרה ----
 function wireNav() {
   document.querySelectorAll("[data-back]").forEach((b) => b.addEventListener("click", () => showScreen(b.dataset.back || "hub")));
-}
-
-// ---- סרגל ניווט צדדי: מגירה בטלפון (המבורגר) / קבוע במסך רחב — אותו רכיב ----
-function wireSidebar() {
-  const sidebar = document.getElementById("sidebar");
-  const backdrop = document.getElementById("sidebarBackdrop");
-  const menuBtn = document.getElementById("menuBtn");
-  const closeBtn = document.getElementById("sidebarCloseBtn");
-  const open = () => { sidebar.classList.add("open"); backdrop.hidden = false; menuBtn.setAttribute("aria-expanded", "true"); };
-  const close = () => { sidebar.classList.remove("open"); backdrop.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); };
-  menuBtn.addEventListener("click", open);
-  closeBtn.addEventListener("click", close);
-  backdrop.addEventListener("click", close);
-  sidebar.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { showScreen(b.dataset.go); close(); }));
 }
 
 // ---- חיפוש משימות (מחווט פעם אחת — כדי לא לאבד פוקוס תוך כדי הקלדה) ----
@@ -224,34 +213,6 @@ function wireShoppingBulkAdd() {
   });
 }
 
-// ---- קיצורי-דרך במסך הבית (Family_OS_Home_Shortcuts_Brief.md): תיבת הזנה במקום, בלי ניווט ----
-function wireHomeShortcuts() {
-  const form = document.getElementById("quickAddForm");
-  const nameInp = document.getElementById("quickAddName");
-  const qtyInp = document.getElementById("quickAddQty");
-  let mode = null; // "task" | "shop"
-  const close = () => { form.hidden = true; mode = null; nameInp.value = ""; qtyInp.value = "1"; };
-  const open = (m) => {
-    mode = m;
-    nameInp.placeholder = m === "task" ? "שם המשימה" : "שם הפריט (לרשימת סופר)";
-    qtyInp.hidden = m !== "shop";
-    form.hidden = false;
-    nameInp.focus();
-  };
-  document.getElementById("quickTaskBtn").addEventListener("click", () => open("task"));
-  document.getElementById("quickShopBtn").addEventListener("click", () => open("shop"));
-  document.getElementById("quickAddCancel").addEventListener("click", close);
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const name = nameInp.value.trim();
-    if (!name || !mode) return;
-    if (mode === "task") await quickAddTask(name);
-    else await quickAddShoppingItem(name, qtyInp.value.trim());
-    toast(mode === "task" ? `נוספה משימה: ${name}` : `נוסף לרשימת סופר: ${name}`);
-    close();
-  });
-}
-
 // ---- Overlay: סגירה בלחיצה על הרקע / Escape ----
 function wireOverlay() {
   const overlay = document.getElementById("modalOverlay");
@@ -298,13 +259,15 @@ async function main() {
   setScreenEnterHandler((name) => {
     if (name === "shopping") resetShopCategoryState();
     resetFinanceView(); // נתוני שוק ההון נמחקים מהזיכרון בכל מעבר מסך (וחוזרים ל"מבט מהיר") — לא נשמרים בין ביקורים
+    if (name === "hub") onHomeEnter();
   });
 
   wireNav();
-  wireSidebar();
+  // סרגל האייקונים: גלוי תמיד, לחיצה מנווטת ישירות.
+  document.querySelectorAll("#sidebar [data-go]").forEach((b) => b.addEventListener("click", () => showScreen(b.dataset.go)));
   wireButtons();
   wireShoppingBulkAdd();
-  wireHomeShortcuts();
+  wireHome();
   wireTaskSearch();
   wireOverlay();
   wireAuth();

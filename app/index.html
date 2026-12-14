@@ -19,7 +19,6 @@
       <div class="sub" id="storageLine">טוען…</div>
     </div>
     <div class="header-actions">
-      <button class="hbtn" id="menuBtn" aria-label="תפריט" aria-expanded="false">☰ תפריט</button>
       <div class="auth-box" id="authBox">
         <button class="hbtn" id="signInBtn">🔑 התחבר עם Google</button>
         <div class="auth-user" id="authUser" hidden>
@@ -35,40 +34,76 @@
 
   <div class="app-shell">
     <nav class="sidebar" id="sidebar" aria-label="ניווט ראשי">
-      <div class="sidebar-head">
-        <span class="sidebar-title">🏠 Family OS</span>
-        <button class="sidebar-close" id="sidebarCloseBtn" aria-label="סגירת תפריט">✕</button>
-      </div>
-      <button class="sidebar-link active" data-go="hub">🏡 בית</button>
-      <button class="sidebar-link" data-go="tasks">✅ משימות</button>
-      <button class="sidebar-link" data-go="shopping">🛒 קניות</button>
-      <button class="sidebar-link" data-go="calendar">📅 יומן</button>
-      <button class="sidebar-link" data-go="finance">💰 פיננסים</button>
-      <button class="sidebar-link" data-go="projects">🧩 פרויקטים</button>
-      <button class="sidebar-link" data-go="routines">🔁 שגרות</button>
-      <button class="sidebar-link" data-go="settings">⚙️ הגדרות</button>
+      <button type="button" class="sidebar-link active" data-go="hub" data-label="בית" aria-label="בית"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/></svg></button>
+      <button type="button" class="sidebar-link" data-go="tasks" data-label="משימות" aria-label="משימות"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m4 6 1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg></button>
+      <button type="button" class="sidebar-link" data-go="shopping" data-label="קניות" aria-label="קניות"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9L5 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg></button>
+      <button type="button" class="sidebar-link" data-go="calendar" data-label="יומן" aria-label="יומן"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2.2"/><path d="M4 10h16M8 3.5v4M16 3.5v4"/></svg></button>
+      <button type="button" class="sidebar-link" data-go="finance" data-label="פיננסים" aria-label="פיננסים"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6.5" width="17" height="12" rx="2"/><path d="M3.5 10.5h17"/><circle cx="16.5" cy="14.3" r="1.3"/></svg></button>
+      <button type="button" class="sidebar-link" data-go="projects" data-label="פרויקטים" aria-label="פרויקטים"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h5.5L11 8.5h9V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18Z"/></svg></button>
+      <button type="button" class="sidebar-link" data-go="routines" data-label="שגרות" aria-label="שגרות"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.6"/><path d="M20 6v5h-5"/></svg></button>
+      <button type="button" class="sidebar-link rail-last" data-go="settings" data-label="הגדרות" aria-label="הגדרות"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></button>
     </nav>
-    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
 
     <main class="app-main">
       <div class="access-banner" id="accessBanner" role="alert" hidden>
         <span id="accessText"></span>
         <button type="button" class="btn-primary" id="accessSignIn">🔑 התחבר עם Google</button>
       </div>
-      <!-- ===== בית (מסך ראשי) — תמונת-יום מאוחדת ===== -->
+      <!-- ===== בית (מסך ראשי) — ראו js/home.js ===== -->
       <div class="screen" id="screen-hub">
-        <div class="home-shortcuts">
-          <button type="button" class="btn-primary" id="quickTaskBtn">+ משימה</button>
-          <button type="button" class="btn-primary" id="quickShopBtn">+ קניות</button>
+        <div class="home-top">
+          <div><h2 class="home-greet" id="homeGreeting"></h2><div class="home-date" id="homeDate"></div></div>
+          <div class="segmented" role="group" aria-label="טווח תצוגה">
+            <button type="button" data-home-view="today" aria-pressed="true">היום</button>
+            <button type="button" data-home-view="week" aria-pressed="false">השבוע</button>
+          </div>
         </div>
-        <form class="quick-add-form" id="quickAddForm" hidden>
-          <input type="text" id="quickAddName" class="quick-add-name" autocomplete="off">
-          <input type="text" id="quickAddQty" class="quick-add-qty" placeholder="כמות" value="1" autocomplete="off" hidden>
-          <button type="submit" class="btn-primary">הוספה</button>
-          <button type="button" class="btn-secondary" id="quickAddCancel">ביטול</button>
-        </form>
-        <div class="glance-title">היום</div>
-        <div class="urgent-groups" id="homeAgenda"></div>
+        <div class="home-metrics" id="homeMetrics"></div>
+
+        <div data-home-panel="today">
+          <section class="home-card">
+            <div class="home-card-head"><h3>יומן היום</h3><span class="home-count" id="hcCalCount"></span></div>
+            <div id="hcCal"></div>
+          </section>
+          <section class="home-card">
+            <div class="home-card-head"><h3>שגרות היום</h3><span class="home-count" id="hcRoutinesCount"></span></div>
+            <div id="hcRoutines"></div>
+          </section>
+          <section class="home-card">
+            <div class="home-card-head"><h3>משימות דחופות</h3><span class="home-count" id="hcTasksCount"></span><button type="button" class="icon-edit-btn" id="quickTaskBtn">+ משימה</button></div>
+            <form class="quick-add-form" id="quickAddForm" hidden>
+              <input type="text" id="quickAddName" class="quick-add-name" autocomplete="off" placeholder="שם המשימה" aria-label="שם המשימה">
+              <button type="submit" class="btn-primary">הוספה</button>
+              <button type="button" class="btn-secondary" id="quickAddCancel">ביטול</button>
+            </form>
+            <div id="hcTasks"></div>
+          </section>
+          <section class="home-card">
+            <div class="home-card-head"><h3>קניות — הוספה מהירה</h3><span class="home-count"></span></div>
+            <div class="home-shop-counts" id="hcShopCounts"></div>
+            <form class="home-shop-add" id="homeShopForm">
+              <div class="store-pick" role="group" aria-label="בחירת רשימה">
+                <button type="button" data-store="סופר" aria-pressed="true">סופר</button>
+                <button type="button" data-store="סופר-פארם" aria-pressed="false">סופר-פארם</button>
+                <button type="button" data-store="בית-אחר" aria-pressed="false">בית-אחר</button>
+              </div>
+              <input type="text" id="homeShopName" class="home-shop-name" autocomplete="off" placeholder="הוספת פריט…" aria-label="שם פריט">
+              <input type="text" id="homeShopQty" class="home-shop-qty" autocomplete="off" value="1" aria-label="כמות">
+              <button type="submit" class="btn-primary">הוסף</button>
+            </form>
+          </section>
+        </div>
+
+        <div data-home-panel="week" hidden>
+          <section class="home-card">
+            <div class="home-card-head"><h3>השבוע הקרוב</h3><span class="home-count"></span></div>
+            <div id="hcWeek"></div>
+          </section>
+          <section class="home-card">
+            <div class="home-card-head"><h3>פרויקטים בעדיפות דחוף — הצעד הבא</h3><span class="home-count"></span></div>
+            <div id="hcProjects"></div>
+          </section>
+        </div>
       </div>
 
       <!-- ===== משימות ===== -->
