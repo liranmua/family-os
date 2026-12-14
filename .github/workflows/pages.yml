@@ -1,5 +1,6 @@
 name: Deploy app/ to GitHub Pages
 
+# אם הפריסה נכשלת עם "No artifacts named github-pages" — תקלה זמנית; מריצים שוב.
 on:
   push:
     branches: [main]
