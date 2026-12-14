@@ -14,8 +14,8 @@ import { renderAll, projectProgress, subtaskProgress, getActiveStoreType, groupB
 import { showScreen } from "./nav.js";
 import {
   fetchCalendarList as calFetchCalendarList, getAllCalendars as calGetAllCalendars,
-  getSelectedCalendarIds as calGetSelectedCalendarIds, setSelectedCalendarIds as calSetSelectedCalendarIds,
-  CALENDAR_TYPES, getCalendarType as calGetType, setCalendarTypes as calSetTypes,
+  getSelectedCalendarIds as calGetSelectedCalendarIds, saveCalendarSettings as calSaveSettings,
+  CALENDAR_TYPES, getCalendarType as calGetType,
   getEvents as calGetEvents, fetchEvents as calFetchEvents,
 } from "./calendar.js";
 import { pickFile as drivePickFile, getFolderId as driveGetFolderId } from "./drive.js";
@@ -375,7 +375,7 @@ function renderCalendarSettingsBody() {
   modalEl().innerHTML = `
     <div class="modal-header"><h2>📋 יומנים מוצגים</h2><button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button></div>
     <div class="modal-body">
-      <p style="font-size:12.5px;color:var(--text-secondary)">רק אירועים מהיומנים המסומנים יוצגו באפליקציה (קריאה בלבד — לא משפיע על היומן עצמו). הסוג קובע את צבע התגית במסך הבית.</p>
+      <p style="font-size:12.5px;color:var(--text-secondary)">רק אירועים מהיומנים המסומנים יוצגו באפליקציה (קריאה בלבד — לא משפיע על היומן עצמו). הסוג קובע את צבע התגית. הבחירה והסוגים מסתנכרנים בין המכשירים.</p>
       ${
         cals.length
           ? `<div class="checkbox-group cal-select-list">
@@ -407,8 +407,7 @@ function renderCalendarSettingsBody() {
     const ids = [...document.querySelectorAll(".cal-select-cb:checked")].map((cb) => cb.value);
     const types = {};
     document.querySelectorAll(".cal-type-select").forEach((s) => { types[s.dataset.calId] = s.value; });
-    await calSetTypes(types);
-    await calSetSelectedCalendarIds(ids);
+    await calSaveSettings(ids, types);
     closeModal();
     showToast("רשימת היומנים נשמרה");
   });

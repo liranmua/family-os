@@ -11,6 +11,7 @@
 // כרגע: היומן של לירן בלבד. מורן תתחבר בנפרד כשתצטרף (מושהה ביוזמתו).
 
 import { getMeta, setMeta } from "./state.js";
+import { listenMeta, writeMeta } from "./cloud.js";
 import { GOOGLE_OAUTH_CLIENT_ID } from "./constants.js";
 
 const CLIENT_ID = GOOGLE_OAUTH_CLIENT_ID;
@@ -41,10 +42,53 @@ export function getCalendarType(calendarId) { return calendarTypes[calendarId] |
 // אירוע שנשמר לפני שנוסף calendarId: המקור לא ידוע — לא מסמנים אותו "אישי".
 export function getEventType(ev) { return ev.calendarId ? getCalendarType(ev.calendarId) : null; }
 export function hasUnknownSourceEvents() { return events.some((ev) => !ev.calendarId); }
-export async function setCalendarTypes(types) {
+
+// ---- בחירת היומנים והסוגים: מסתנכרנים בין מכשירים (meta/calendarSettings ב-Firestore) ----
+// האירועים עצמם לא עולים לענן. העותק ב-meta המקומי משמש אופליין.
+const SYNC_KEY = "calendarSettings";
+let cloudSettings = null; // {types, selectedIds}
+
+export async function saveCalendarSettings(ids, types) {
   calendarTypes = { ...calendarTypes, ...types };
+  selectedIds = ids;
   await setMeta("calendarTypes", calendarTypes);
+  await setMeta("calendarSelectedIds", ids);
+  pushSettings();
   onChange();
+  await doFetch();
+}
+
+function pushSettings() {
+  cloudSettings = { types: calendarTypes, selectedIds: selectedIds || [] };
+  // בלי await: אופליין ההבטחה נפתרת רק כשחוזרת רשת.
+  writeMeta(SYNC_KEY, cloudSettings).catch((e) => console.warn("calendar settings sync failed:", e && e.code));
+}
+
+const stable = (o) => JSON.stringify(Object.entries(o || {}).sort());
+const sameIds = (a, b) => !!b && a.length === b.length && a.every((id) => b.includes(id));
+
+async function applyCloudSettings(val, { fromCache }) {
+  if (!val) {
+    // אין עדיין בענן: מכשיר שכבר שמר הגדרות מעלה אותן. רק אחרי תשובת שרת — מטמון ריק אינו "אין בענן".
+    if (!fromCache && Object.keys(calendarTypes).length) pushSettings();
+    return;
+  }
+  cloudSettings = val;
+  const ids = Array.isArray(val.selectedIds) ? val.selectedIds : null;
+  const typesChanged = stable(val.types) !== stable(calendarTypes);
+  const selectionChanged = !!ids && !sameIds(ids, selectedIds);
+  if (!typesChanged && !selectionChanged) return;
+  if (typesChanged) {
+    calendarTypes = { ...(val.types || {}) };
+    await setMeta("calendarTypes", calendarTypes);
+  }
+  if (selectionChanged) {
+    selectedIds = [...ids];
+    events = events.filter((ev) => !ev.calendarId || ids.includes(ev.calendarId));
+    await setMeta("calendarSelectedIds", selectedIds);
+  }
+  onChange();
+  if (selectionChanged) await doFetch(); // בלי טוקן — יחול בשליפה הבאה
 }
 
 export function isConnected() { return hasGranted; }
@@ -79,6 +123,8 @@ export async function initCalendar(changeHandler) {
   hasGranted = await getMeta("calendarGranted", false);
   selectedIds = await getMeta("calendarSelectedIds", null);
   calendarTypes = (await getMeta("calendarTypes", null)) || {};
+  listenMeta(SYNC_KEY, (val, meta) => applyCloudSettings(val, meta).catch((e) => console.warn("calendar settings apply failed:", e)),
+    { includeMetadataChanges: true });
 
   try {
     await loadGis();
@@ -130,6 +176,7 @@ export function connectCalendar() {
 }
 
 export async function disconnectCalendar() {
+  fetchSeq++; // שליפה שעוד רצה לא תחזיר אירועים
   if (accessToken && window.google?.accounts?.oauth2?.revoke) {
     google.accounts.oauth2.revoke(accessToken, () => {});
   }
@@ -170,7 +217,8 @@ export async function fetchCalendarList() {
       .sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0));
     if (selectedIds === null) {
       const primary = allCalendars.find((c) => c.primary);
-      selectedIds = primary ? [primary.id] : allCalendars.slice(0, 1).map((c) => c.id);
+      const synced = cloudSettings && cloudSettings.selectedIds;
+      selectedIds = synced && synced.length ? [...synced] : primary ? [primary.id] : allCalendars.slice(0, 1).map((c) => c.id);
       await setMeta("calendarSelectedIds", selectedIds);
     }
     ok = true;
@@ -181,15 +229,11 @@ export async function fetchCalendarList() {
   return ok;
 }
 
-export async function setSelectedCalendarIds(ids) {
-  selectedIds = ids;
-  await setMeta("calendarSelectedIds", ids);
-  onChange();
-  await doFetch();
-}
+let fetchSeq = 0; // רק השליפה האחרונה כותבת (שינוי בחירה מרחוק יכול לרוץ במקביל)
 
 async function doFetch() {
   if (!accessToken) return;
+  const seq = ++fetchSeq;
   const ids = selectedIds && selectedIds.length ? selectedIds : ["primary"];
   const now = new Date();
   const timeMin = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
@@ -206,6 +250,7 @@ async function doFetch() {
           .catch(() => null) // null = הקריאה נכשלה (לא "אין אירועים")
       )
     );
+    if (seq !== fetchSeq) return;
     const failed = ids.filter((_, i) => !results[i]);
     if (failed.length === ids.length) throw new Error("all calendar requests failed"); // שומרים את האירועים הקודמים
     // יומן שנכשל משאיר את האירועים שכבר היו לו.
@@ -228,6 +273,7 @@ async function doFetch() {
     lastError = failed.length ? "חלק מהיומנים לא נטענו — ייתכן שחסרים עדכונים." : null;
     await setMeta("calendarEventsCache", { events, fetchedAt: lastFetchedAt.toISOString() });
   } catch (e) {
+    if (seq !== fetchSeq) return;
     console.warn("calendar fetch failed:", e);
     lastError = "שליפת האירועים נכשלה — מוצגים אירועים ישנים אם היו.";
   }

@@ -126,9 +126,10 @@ export function listenCollection(name, cb, onMeta) {
   });
 }
 
-export function listenMeta(key, cb) {
-  return resilientSnapshot(`meta/${key}`, familyDoc("meta", key), {}, (snap) => {
-    cb(snap.exists() ? snap.data().value : null);
+// options.includeMetadataChanges — למי שצריך להבדיל בין "אין בענן" לבין מטמון ריק (fromCache).
+export function listenMeta(key, cb, options = {}) {
+  return resilientSnapshot(`meta/${key}`, familyDoc("meta", key), options, (snap) => {
+    cb(snap.exists() ? snap.data().value : null, { fromCache: snap.metadata.fromCache });
   });
 }
 
