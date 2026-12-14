@@ -1,6 +1,7 @@
 name: Deploy app/ to GitHub Pages
 
-# אם הפריסה נכשלת עם "No artifacts named github-pages" — תקלה זמנית; מריצים שוב (commit קטן או Re-run).
+# בנייה ופרסום ב-jobs נפרדים: כשהם באותו job, deploy-pages מחפש את הקובץ מיד אחרי
+# ההעלאה ולעיתים לא מוצא אותו ("No artifacts named github-pages").
 on:
   push:
     branches: [main]
@@ -19,10 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,5 +28,12 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
