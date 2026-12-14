@@ -38,6 +38,9 @@ export const CALENDAR_TYPES = [
   { key: "other", label: "אחר" },
 ];
 export function getCalendarType(calendarId) { return calendarTypes[calendarId] || "personal"; }
+// אירוע שנשמר לפני שנוסף calendarId: המקור לא ידוע — לא מסמנים אותו "אישי".
+export function getEventType(ev) { return ev.calendarId ? getCalendarType(ev.calendarId) : null; }
+export function hasUnknownSourceEvents() { return events.some((ev) => !ev.calendarId); }
 export async function setCalendarTypes(types) {
   calendarTypes = { ...calendarTypes, ...types };
   await setMeta("calendarTypes", calendarTypes);
@@ -154,7 +157,8 @@ export function fetchEvents() {
 // רשימת כל היומנים בחשבון (לא רק הראשי) — לצורך מסך הבחירה. בפעם הראשונה
 // גם קובע ברירת מחדל: רק היומן שמסומן primary.
 export async function fetchCalendarList() {
-  if (!accessToken) return;
+  if (!accessToken) return false;
+  let ok = false;
   try {
     const res = await fetch("https://www.googleapis.com/calendar/v3/users/me/calendarList", {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -169,10 +173,12 @@ export async function fetchCalendarList() {
       selectedIds = primary ? [primary.id] : allCalendars.slice(0, 1).map((c) => c.id);
       await setMeta("calendarSelectedIds", selectedIds);
     }
+    ok = true;
   } catch (e) {
     console.warn("calendarList fetch failed:", e);
   }
   onChange();
+  return ok;
 }
 
 export async function setSelectedCalendarIds(ids) {
@@ -188,7 +194,8 @@ async function doFetch() {
   const now = new Date();
   const timeMin = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
   const timeMax = new Date(now.getFullYear(), now.getMonth(), now.getDate() + DAYS_AHEAD).toISOString();
-  const params = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "50" });
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; // אחרת יומן מיובא חוזר ב-UTC
+  const params = new URLSearchParams({ timeMin, timeMax, timeZone, singleEvents: "true", orderBy: "startTime", maxResults: "50" });
   try {
     const results = await Promise.all(
       ids.map((calId) =>

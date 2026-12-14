@@ -16,6 +16,7 @@ import {
   fetchCalendarList as calFetchCalendarList, getAllCalendars as calGetAllCalendars,
   getSelectedCalendarIds as calGetSelectedCalendarIds, setSelectedCalendarIds as calSetSelectedCalendarIds,
   CALENDAR_TYPES, getCalendarType as calGetType, setCalendarTypes as calSetTypes,
+  getEvents as calGetEvents, fetchEvents as calFetchEvents,
 } from "./calendar.js";
 import { pickFile as drivePickFile, getFolderId as driveGetFolderId } from "./drive.js";
 
@@ -355,8 +356,17 @@ export async function openCalendarSettingsForm() {
     <div class="modal-body"><div class="log-empty">טוען רשימת יומנים…</div></div>
   `);
   document.getElementById("modalCloseBtn").addEventListener("click", closeModal);
-  await calFetchCalendarList();
-  renderCalendarSettingsBody();
+  if (await calFetchCalendarList()) { renderCalendarSettingsBody(); return; }
+  // בלי התחברות בתוקף אין רשימה — לא מציגים טופס ריק (שמירה שלו הייתה מוחקת את הבחירה).
+  modalEl().querySelector(".modal-body").innerHTML = `
+    <div class="log-empty">לא הצלחתי לטעון את רשימת היומנים. התחברו מחדש ופתחו שוב את "📋 יומנים".</div>
+    <div class="form-actions"><div></div><div class="form-actions-right"><button type="button" class="btn-primary" id="calReconnect">התחברות מחדש</button></div></div>`;
+  document.getElementById("calReconnect").addEventListener("click", () => { calFetchEvents(); closeModal(); });
+}
+
+function calEventCount(calendarId) {
+  const n = calGetEvents().filter((ev) => ev.calendarId === calendarId).length;
+  return n ? ` <small style="color:var(--text-secondary)">· ${n === 1 ? "אירוע אחד" : `${n} אירועים`} השבוע</small>` : "";
 }
 
 function renderCalendarSettingsBody() {
@@ -373,7 +383,7 @@ function renderCalendarSettingsBody() {
                 .map(
                   (c) => `
                 <div class="cal-select-row">
-                  <label><input type="checkbox" class="cal-select-cb" value="${escAttr(c.id)}" ${selected.has(c.id) ? "checked" : ""}> ${esc(c.summary)}${c.primary ? " (ראשי)" : ""}</label>
+                  <label><input type="checkbox" class="cal-select-cb" value="${escAttr(c.id)}" ${selected.has(c.id) ? "checked" : ""}> ${esc(c.summary)}${c.primary ? " (ראשי)" : ""}${selected.has(c.id) ? calEventCount(c.id) : ""}</label>
                   <select class="cal-type-select" data-cal-id="${escAttr(c.id)}" aria-label="סוג היומן ${escAttr(c.summary)}">
                     ${CALENDAR_TYPES.map((t) => `<option value="${t.key}" ${calGetType(c.id) === t.key ? "selected" : ""}>${t.label}</option>`).join("")}
                   </select>

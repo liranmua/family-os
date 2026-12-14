@@ -14,7 +14,7 @@ import {
 } from "./forms.js";
 import { showScreen } from "./nav.js";
 import {
-  isConnected as calIsConnected, getEvents as calGetEvents, getLastFetchedAt as calGetLastFetchedAt,
+  isConnected as calIsConnected, getEvents as calGetEvents, getLastFetchedAt as calGetLastFetchedAt, getEventType, CALENDAR_TYPES,
   getLastError as calGetLastError, connectCalendar, fetchEvents as calFetchEvents, disconnectCalendar,
 } from "./calendar.js";
 import { getMarketSheetId as driveGetMarketSheetId, getMarketSheetName as driveGetMarketSheetName, pickSheet as drivePickSheet } from "./drive.js";
@@ -575,6 +575,11 @@ function weekDates() {
   return out;
 }
 
+function calTypeTag(type) {
+  const t = CALENDAR_TYPES.find((x) => x.key === type);
+  return `<span class="cal-tag cal-${t ? t.key : "unknown"}">${esc(t ? t.label : "לא ידוע")}</span> `;
+}
+
 // תצוגת "השבוע" — מיזוג אירועי היומן האמיתיים עם בלוקי הלוח השבועי הפנימי, מקובץ
 // לפי יום. בלוק פנימי מסומן בבירור (class + תג "פנימי") כדי שלא ייראה כמו אירוע Google.
 function renderCalendarAgenda(container) {
@@ -589,7 +594,7 @@ function renderCalendarAgenda(container) {
     .map(({ iso, dow }) => {
       const realItems = (groups[iso] || []).map((ev) => ({
         time: fmtEventTime(ev), sortKey: (ev.start || "").slice(11, 16) || "00:00",
-        title: ev.title, isBlock: false,
+        title: ev.title, isBlock: false, type: getEventType(ev),
       }));
       const blockItems = state.weeklyBlocks
         .filter((b) => b.dayOfWeek === dow)
@@ -613,7 +618,7 @@ function renderCalendarAgenda(container) {
           .map(
             (it) => `
           <div class="urgent-item ${it.isBlock ? "block-item" : ""}" style="cursor:default">
-            <span class="ui-name">${esc(it.title)}${it.isBlock ? `<span class="block-badge">🏠 פנימי · ${esc(it.leader)}</span>` : ""}</span>
+            <span class="ui-name">${it.isBlock ? "" : calTypeTag(it.type)}${esc(it.title)}${it.isBlock ? `<span class="block-badge">🏠 פנימי · ${esc(it.leader)}</span>` : ""}</span>
             <span class="ui-meta">${esc(it.time)}</span>
           </div>`
           )

@@ -15,7 +15,7 @@ import { currentUser } from "./auth.js";
 import { showScreen } from "./nav.js";
 import {
   isConnected as calIsConnected, getEvents as calGetEvents, getLastFetchedAt as calGetLastFetchedAt,
-  getLastError as calGetLastError, connectCalendar, fetchEvents as calFetchEvents, getCalendarType, CALENDAR_TYPES,
+  getLastError as calGetLastError, connectCalendar, fetchEvents as calFetchEvents, getEventType, hasUnknownSourceEvents, CALENDAR_TYPES,
 } from "./calendar.js";
 import { openItemForm, openTaskDetail, openProjectDetail, quickAddTask, quickAddShoppingItem } from "./forms.js";
 import { toast, showUndoToast } from "./toast.js";
@@ -144,7 +144,7 @@ function openMetric(key) {
 
 // ---- יומן (תצוגה בלבד) ----
 
-const typeLabel = (key) => (key === "routine" ? "🏠 שגרות" : (CALENDAR_TYPES.find((t) => t.key === key) || CALENDAR_TYPES[0]).label);
+const typeLabel = (key) => (key === "routine" ? "🏠 שגרות" : (CALENDAR_TYPES.find((t) => t.key === key) || {}).label || "לא ידוע");
 
 function eventTime(ev) {
   if (ev.allDay) return "כל היום";
@@ -157,7 +157,7 @@ function dayItems(iso, dow) {
   const events = calIsConnected()
     ? calGetEvents()
         .filter((ev) => (ev.start || "").slice(0, 10) === iso)
-        .map((ev) => ({ time: eventTime(ev), sortKey: ev.allDay ? "" : eventTime(ev), title: ev.title, type: getCalendarType(ev.calendarId) }))
+        .map((ev) => ({ time: eventTime(ev), sortKey: ev.allDay ? "" : eventTime(ev), title: ev.title, type: getEventType(ev) || "unknown" }))
     : [];
   const blocks = state.weeklyBlocks
     .filter((b) => b.dayOfWeek === dow)
@@ -175,6 +175,7 @@ function calendarStatus() {
   if (!calIsConnected()) return `<div class="home-note">יומן Google לא מחובר. <button type="button" class="icon-edit-btn" data-cal-connect>חיבור</button></div>`;
   if (calGetLastError()) return `<div class="home-note home-note-err">${esc(calGetLastError())} <button type="button" class="icon-edit-btn" data-cal-refresh>לנסות שוב</button></div>`;
   if (!calGetLastFetchedAt()) return `<div class="home-note">טוען אירועים…</div>`;
+  if (hasUnknownSourceEvents()) return `<div class="home-note">אירועים שנשמרו לפני העדכון מוצגים בלי סוג. <button type="button" class="icon-edit-btn" data-cal-refresh>רענון</button></div>`;
   const last = calGetLastFetchedAt();
   const stale = todayStr(last) !== todayStr();
   return stale ? `<div class="home-note">מוצגים אירועים מ-${esc(formatDateDisplay(todayStr(last)))}. <button type="button" class="icon-edit-btn" data-cal-refresh>רענון</button></div>` : "";

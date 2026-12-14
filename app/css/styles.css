@@ -498,7 +498,7 @@ html[dir="ltr"] .mk-range-dot { transform: translateX(-50%); }
 .cal-moran { --cal: #9c4f78; --cal-soft: #f3e7ee; }
 .cal-work { --cal: #3f5c91; --cal-soft: #e6eaf3; }
 .cal-routine { --cal: #8a6220; --cal-soft: #f6ecdc; }
-.cal-other { --cal: #5f656d; --cal-soft: #eceef0; }
+.cal-other, .cal-unknown { --cal: #5f656d; --cal-soft: #eceef0; }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--text-secondary); margin-bottom: 4px; }
 .cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .cal-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--cal); flex: 0 0 auto; }
