@@ -4,8 +4,9 @@
 import { state, upsert, remove } from "./state.js";
 import {
   CATEGORY_COLOR, PEOPLE, STATUS_LABEL, STATUS_CLASS, TYPE_META, SHOP_STORE_TYPES, DAY_NAMES,
-  formatDateDisplay, todayStr, esc, isTaskSnoozed, isTaskUrgent, isValidityUrgent, isCheckDue, validityLabel, daysUntil,
+  formatDateDisplay, todayStr, esc, isTaskSnoozed, isTaskUrgent, compareTasks,
 } from "./constants.js";
+import { myName, taskRowHtml, doneTaskRowHtml, wireTaskRows, pruneTaskWaiting, resetTaskWaiting, setTaskRowRerender } from "./task-row.js";
 import { deviceLabel } from "./cloud.js";
 import { toast as showToast } from "./toast.js";
 import {
@@ -23,7 +24,7 @@ import { canSeeMarket, renderMarket, refreshMarket, clearMarketData, setMarketRe
 import { canSeePension, renderPension, refreshPension, clearPensionData, setPensionRerender } from "./pension.js";
 import { getPensionSheetId as driveGetPensionSheetId, getPensionSheetName as driveGetPensionSheetName, pickPensionSheet as drivePickPensionSheet } from "./drive.js";
 import { isPushSupported, isPushGranted, getPushError as pushGetError, enablePush } from "./push.js";
-import { renderHub, renderHomeMetrics, setHomeHandlers } from "./home.js";
+import { renderHub, renderHomeMetrics, renderTasksCard, setHomeHandlers } from "./home.js";
 export { renderHub };
 
 let activeCategoryFilter = "";
@@ -106,6 +107,14 @@ function filteredTasksList() {
   return list;
 }
 
+// קבוצות accordion: ברירת מחדל פתוחות רק קבוצות עם משימה דחופה (והראשונה); לחיצה גוברת. מתאפס בכל כניסה למסך.
+let taskGroupOpen = new Map();
+export function resetTaskGroupState() {
+  taskGroupOpen = new Map();
+  resetTaskWaiting();
+  renderTasks(); // המסך עמד ברקע (hidden) — חייבים לרנדר כדי שהאיפוס ייראה
+}
+
 function renderTasksDashboard() {
   const dash = document.getElementById("tasksDashboard");
   if (!dash) return;
@@ -115,81 +124,76 @@ function renderTasksDashboard() {
   const snoozed = notDone.filter((t) => isTaskSnoozed(t, today));
   const open = notDone.filter((t) => !isTaskSnoozed(t, today));
   const urgent = open.filter((t) => isTaskUrgent(t, today));
-  const byCategory = {};
-  urgent.forEach((t) => { (byCategory[t.category] ||= []).push(t); });
-  const cats = Object.keys(byCategory);
-
   dash.innerHTML = `
     <div class="tasks-counter">
       <span class="tc-num">${open.length}</span>
       <span class="tc-lbl">משימות פתוחות</span>
       ${urgent.length ? `<span class="pill pill-bad">${urgent.length} דחופות</span>` : ""}
       ${snoozed.length ? `<span class="pill">⏳ ${snoozed.length} ממתינות</span>` : ""}
-    </div>
-    ${
-      cats.length
-        ? `<div class="urgent-groups">${cats
-            .map(
-              (cat) => `
-        <div class="urgent-group">
-          <div class="ug-head" style="border-color:${CATEGORY_COLOR[cat] || "var(--neutral)"}">${esc(cat)}</div>
-          ${byCategory[cat]
-            .map(
-              (t) => `
-            <button class="urgent-item" data-open-task="${esc(t.id)}">
-              <span class="ui-name">${esc(t.name)}</span>
-              <span class="ui-meta">${esc(t.owner)}${t.dueDate ? " · " + formatDateDisplay(t.dueDate) : ""}${isValidityUrgent(t, today) ? " · " + esc(validityLabel(t, today)) : ""}${isCheckDue(t, today) ? " · זמן לבדוק מול הגורם" : ""}</span>
-            </button>`
-            )
-            .join("")}
-        </div>`
-            )
-            .join("")}</div>`
-        : `<div class="log-empty">אין משימות דחופות כרגע 🎉</div>`
-    }`;
-
-  dash.querySelectorAll("[data-open-task]").forEach((btn) =>
-    btn.addEventListener("click", () => openTaskDetail(btn.dataset.openTask))
-  );
+    </div>`;
 }
 
+function taskGroupHtml(g, isOpen) {
+  const color = g.kind === "category" ? CATEGORY_COLOR[g.label] : null;
+  return `
+    <div class="cat-accordion tg" data-tg-wrap="${esc(g.key)}">
+      <button type="button" class="cat-accordion-head ${isOpen ? "open" : ""}" data-tg="${esc(g.key)}" aria-expanded="${isOpen}" ${color ? `style="border-inline-start:3px solid ${color}"` : ""}>
+        <span class="cat-arrow">▸</span>
+        <span class="cat-name">${esc(g.label)}</span>
+        <span class="cat-count">${g.items.length}</span>
+      </button>
+      <div class="cat-accordion-body tg-body ${isOpen ? "open" : ""}">
+        <ul class="h-tasks">${g.rows}</ul>
+      </div>
+    </div>`;
+}
+
+// מסך המשימות המלא: פתוחות מקובצות לפי פרויקט (אם מקושרת) או תחום; בתוך קבוצה — הדירוג המשותף (constants.js compareTasks);
+// קבוצות ממוינות לפי המשימה הדחופה ביותר שבהן. "✓ הושלמו" מקופלת בתחתית.
 export function renderTasks() {
   renderTasksDashboard();
+  const el = document.getElementById("tasksList");
+  if (!el) return;
+  const today = todayStr();
+  const me = myName();
+  const searching = !!taskSearchQuery.trim();
   const list = filteredTasksList();
-  const rows = list.length
-    ? list
-        .map((t) => {
-          const sp = subtaskProgress(t);
-          const pct = sp.total ? Math.round((100 * sp.done) / sp.total) : 0;
-          const progressCell = sp.total
-            ? `<div class="progress-cell"><div class="progress-track-sm"><div class="progress-fill-sm" style="width:${pct}%"></div></div><span class="progress-text">${sp.done}/${sp.total}</span></div>`
-            : `<span class="progress-text">—</span>`;
-          const relatedCell = t.relatedPerson ? `<span class="related-badge">👶 ${esc(t.relatedPerson)}</span>` : "";
-          const type = TYPE_META[t.taskType] || TYPE_META["חד-פעמית"];
-          const dateCell = [formatDateDisplay(t.dueDate), t.dueTime].filter(Boolean).join(" · ") || "—";
-          return `
-        <tr class="row-click" data-task-id="${esc(t.id)}" tabindex="0">
-          <td><span class="type-icon ${type.cls}" title="${esc(t.taskType)}">${type.icon}</span>${esc(t.name)}</td>
-          <td>${esc(t.category)}</td>
-          <td>${esc(t.owner)}</td>
-          <td style="color:var(--text-secondary)">${dateCell}</td>
-          <td><span class="badge status-pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>${t.status === "waiting" && t.nextCheckDate ? `<span class="progress-text" style="margin-inline-start:6px">בדיקה: ${formatDateDisplay(t.nextCheckDate)}</span>` : ""}</td>
-          <td>${progressCell}</td>
-          <td>${relatedCell}</td>
-          <td class="chevron">›</td>
-        </tr>`;
-        })
-        .join("")
-    : `<tr class="empty-row"><td colspan="8">${taskSearchQuery.trim() ? "לא נמצאו משימות תואמות לחיפוש" : `אין משימות${activeCategoryFilter ? " בתחום הזה" : ""} — הוסיפו אחת עם הכפתור למעלה`}</td></tr>`;
+  const open = list.filter((t) => t.status !== "done").sort((a, b) => compareTasks(a, b, { today, me }));
+  const done = list.filter((t) => t.status === "done");
+  pruneTaskWaiting();
 
-  document.getElementById("tasksTable").innerHTML = `
-    <thead><tr><th>משימה</th><th>תחום</th><th>מוביל</th><th>תאריך</th><th>סטטוס</th><th>התקדמות</th><th>נוגע ל</th><th></th></tr></thead>
-    <tbody>${rows}</tbody>`;
-
-  document.querySelectorAll("#tasksTable tr.row-click").forEach((row) => {
-    row.addEventListener("click", () => openTaskDetail(row.dataset.taskId));
-    row.addEventListener("keydown", (e) => { if (e.key === "Enter") openTaskDetail(row.dataset.taskId); });
+  const groups = new Map();
+  open.forEach((t) => {
+    const p = t.projectId ? state.projects.find((x) => x.id === t.projectId) : null;
+    const key = p ? `p:${p.id}` : `c:${t.category || ""}`;
+    if (!groups.has(key)) groups.set(key, { key, kind: p ? "project" : "category", label: p ? `📁 ${p.name}` : t.category || "ללא תחום", items: [] });
+    groups.get(key).items.push({ t, p });
   });
+
+  const html = [...groups.values()].map((g, i) => {
+    g.rows = g.items.map(({ t, p }) => taskRowHtml(t, { full: true, group: g.kind, project: p })).join("");
+    const isOpen = taskGroupOpen.has(g.key) ? taskGroupOpen.get(g.key) : searching || i === 0 || g.items.some(({ t }) => isTaskUrgent(t, today));
+    return taskGroupHtml(g, isOpen);
+  });
+  if (done.length) {
+    const isOpen = taskGroupOpen.has("done") ? taskGroupOpen.get("done") : searching;
+    html.push(taskGroupHtml({ key: "done", kind: "done", label: "✓ הושלמו", items: done, rows: done.map(doneTaskRowHtml).join("") }, isOpen).replace("cat-accordion tg", "cat-accordion tg tg-done"));
+  }
+
+  el.innerHTML = html.length
+    ? html.join("")
+    : `<div class="log-empty">${searching ? "לא נמצאו משימות תואמות לחיפוש" : `אין משימות${activeCategoryFilter ? " בתחום הזה" : ""} — הוסיפו אחת עם הכפתור למעלה`}</div>`;
+
+  el.querySelectorAll("[data-tg]").forEach((head) =>
+    head.addEventListener("click", () => {
+      const next = !head.classList.contains("open");
+      taskGroupOpen.set(head.dataset.tg, next);
+      head.classList.toggle("open", next);
+      head.setAttribute("aria-expanded", String(next));
+      head.nextElementSibling.classList.toggle("open", next);
+    })
+  );
+  wireTaskRows(el);
 }
 
 // ---- Routines ----
@@ -726,6 +730,7 @@ let financeSubView = "quick"; // "quick" | "market" | "pension"
 // הנתונים מוצגים גם באריחי מסך הבית; המסך המלא מרונדר רק כשהטאב שלו פתוח (לא כותבים תיק ל-DOM מוסתר).
 setMarketRerender(() => { if (financeSubView === "market") renderMarket(); renderHomeMetrics(); });
 setPensionRerender(() => { if (financeSubView === "pension") renderPension(); renderHomeMetrics(); });
+setTaskRowRerender(() => { renderTasksCard(); renderTasks(); });
 setHomeHandlers({ openFinanceTab, toggleRoutine: (id) => _onRoutineToggle(id) });
 
 // כניסה לטאב בפיננסים מתוך אריח בבית.

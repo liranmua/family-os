@@ -944,7 +944,10 @@ function formShell(title, bodyHtml, isEdit) {
 function taskFormBody(t) {
   const taskType = t.taskType || "חד-פעמית";
   const subtasksHtml = (t.subtasks || []).map((s) => subtaskRowHtml(s.id, s.name, s.notes)).join("");
+  // שדות משניים — מוצנעים מאחורי "עוד פרטים", לא נמחקים. המונה מראה כמה מהם מלאים.
+  const moreFilled = [t.relatedPerson, (t.alsoRelevantTo || []).length, t.projectId, t.next && t.next !== "—", t.frequency && t.frequency !== "חד-פעמי"].filter(Boolean).length;
   return `
+    ${t.id && t.status !== "done" ? `<button type="button" class="big-done-btn" id="markDoneBtn">✓ סמן כבוצע</button>` : ""}
     <div class="type-toggle">
       <label class="type-option ${taskType === "חד-פעמית" ? "selected" : ""}">
         <input type="radio" name="taskType" value="חד-פעמית" ${taskType === "חד-פעמית" ? "checked" : ""}> 📌 חד-פעמית
@@ -957,32 +960,43 @@ function taskFormBody(t) {
       <label for="f-name">שם המשימה <span class="req-hint">*</span></label>
       <input type="text" id="f-name" required value="${escAttr(t.name || "")}">
     </div>
-    <div class="form-grid">
-      <div class="form-field"><label for="f-category">תחום</label><select id="f-category">${optionList(CATEGORY_LIST, t.category)}</select></div>
-      <div class="form-field"><label for="f-owner">מוביל <span class="req-hint">*</span></label><select id="f-owner">${optionList(ASSIGNABLE_NAMES, t.owner || ASSIGNABLE_NAMES[0])}</select></div>
+    <div class="form-row2">
       <div class="form-field"><label for="f-status">סטטוס</label><select id="f-status">${STATUS_ORDER.map((s) => `<option value="${s}" ${s === t.status ? "selected" : ""}>${STATUS_LABEL[s]}</option>`).join("")}</select></div>
       <div class="form-field"><label for="f-priority">עדיפות</label><select id="f-priority">${optionList(PRIORITY_OPTIONS, t.priority || "רגיל")}</select></div>
-      <div class="form-field"><label for="f-frequency">תדירות</label><select id="f-frequency">${optionList(FREQUENCY_OPTIONS, t.frequency || "חד-פעמי")}</select></div>
+    </div>
+    <div class="form-field" id="nextCheckField" style="display:${t.status === "waiting" ? "block" : "none"}"><label for="f-nextCheck">תאריך בדיקה הבא <span class="req-hint">*</span></label><input type="date" id="f-nextCheck" value="${escAttr(t.nextCheckDate || "")}"></div>
+    <div class="form-row2">
+      <div class="form-field"><label for="f-category">תחום</label><select id="f-category">${optionList(CATEGORY_LIST, t.category)}</select></div>
+      <div class="form-field"><label for="f-owner">מוביל <span class="req-hint">*</span></label><select id="f-owner">${optionList(ASSIGNABLE_NAMES, t.owner || ASSIGNABLE_NAMES[0])}</select></div>
+    </div>
+    <div class="form-row2">
       <div class="form-field"><label for="f-dueDate">תאריך יעד</label><input type="date" id="f-dueDate" value="${escAttr(t.dueDate || "")}"></div>
-      <div class="form-field"><label for="f-dueTime">שעה</label><input type="time" id="f-dueTime" value="${escAttr(t.dueTime || "")}"></div>
       <div class="form-field"><label for="f-validUntil">תוקף עד (לא חובה)</label><input type="date" id="f-validUntil" value="${escAttr(t.validUntil || "")}"></div>
-      <div class="form-field" id="nextCheckField" style="display:${t.status === "waiting" ? "block" : "none"}"><label for="f-nextCheck">תאריך בדיקה הבא <span class="req-hint">*</span></label><input type="date" id="f-nextCheck" value="${escAttr(t.nextCheckDate || "")}"></div>
-      <div class="form-field"><label for="f-relatedPerson">נוגע ל (לא חובה)</label><select id="f-relatedPerson"><option value="">—</option>${optionList(ALL_PEOPLE_NAMES, t.relatedPerson)}</select></div>
-      <div class="form-field"><label for="f-projectId">פרויקט מקושר (לא חובה)</label><select id="f-projectId"><option value="">—</option>${state.projects.map((p) => `<option value="${escAttr(p.id)}" ${p.id === t.projectId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
     </div>
-    <div class="form-field">
-      <label>גם רלוונטי ל (לא חובה, אפשר יותר מאחד)</label>
-      <div class="checkbox-group">
-        ${ASSIGNABLE_NAMES.map((name) => `
-          <label><input type="checkbox" class="also-relevant-cb" value="${escAttr(name)}" ${(t.alsoRelevantTo || []).includes(name) ? "checked" : ""}> ${esc(name)}</label>
-        `).join("")}
-      </div>
-    </div>
-    <div class="form-field"><label for="f-next">השלב הבא (לא חובה)</label><input type="text" id="f-next" value="${escAttr(t.next && t.next !== "—" ? t.next : "")}"></div>
+    <div class="form-field form-field-narrow"><label for="f-dueTime">שעת יעד (לא חובה)</label><input type="time" id="f-dueTime" value="${escAttr(t.dueTime || "")}"></div>
     <div class="modal-section" id="subtaskSection" style="display:${taskType === "תהליכית" ? "block" : "none"}">
       <h4>תתי-משימות</h4>
       <div class="subtask-builder" id="subtaskBuilder">${subtasksHtml}</div>
       <button type="button" class="btn-secondary" id="addSubtaskRowBtn" style="margin-top:8px">+ הוסף תת-משימה</button>
+    </div>
+    <button type="button" class="more-toggle" id="moreToggle" aria-expanded="false">
+      <span class="cat-arrow">▸</span> עוד פרטים${moreFilled ? ` <span class="cat-count">${moreFilled}</span>` : ""}
+    </button>
+    <div class="more-fields" id="moreFields">
+      <div class="form-grid">
+        <div class="form-field"><label for="f-relatedPerson">נוגע ל (לא חובה)</label><select id="f-relatedPerson"><option value="">—</option>${optionList(ALL_PEOPLE_NAMES, t.relatedPerson)}</select></div>
+        <div class="form-field"><label for="f-projectId">פרויקט מקושר (לא חובה)</label><select id="f-projectId"><option value="">—</option>${state.projects.map((p) => `<option value="${escAttr(p.id)}" ${p.id === t.projectId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
+        <div class="form-field"><label for="f-frequency">תדירות</label><select id="f-frequency">${optionList(FREQUENCY_OPTIONS, t.frequency || "חד-פעמי")}</select></div>
+      </div>
+      <div class="form-field">
+        <label>גם רלוונטי ל (לא חובה, אפשר יותר מאחד)</label>
+        <div class="checkbox-group">
+          ${ASSIGNABLE_NAMES.map((name) => `
+            <label><input type="checkbox" class="also-relevant-cb" value="${escAttr(name)}" ${(t.alsoRelevantTo || []).includes(name) ? "checked" : ""}> ${esc(name)}</label>
+          `).join("")}
+        </div>
+      </div>
+      <div class="form-field"><label for="f-next">השלב הבא (לא חובה)</label><input type="text" id="f-next" value="${escAttr(t.next && t.next !== "—" ? t.next : "")}"></div>
     </div>`;
 }
 
@@ -1100,6 +1114,21 @@ function wireForm(kind, existing) {
     // שדה "תאריך בדיקה הבא" מתגלה רק כשהסטטוס "ממתין".
     document.getElementById("f-status").addEventListener("change", (e) => {
       document.getElementById("nextCheckField").style.display = e.target.value === "waiting" ? "block" : "none";
+    });
+    // "עוד פרטים": שדות משניים מוצנעים (לא נמחקים — נשארים בטופס ונשמרים כרגיל).
+    const moreBtn = document.getElementById("moreToggle");
+    moreBtn.addEventListener("click", () => {
+      const open = moreBtn.getAttribute("aria-expanded") !== "true";
+      moreBtn.setAttribute("aria-expanded", String(open));
+      moreBtn.classList.toggle("open", open);
+      document.getElementById("moreFields").classList.toggle("open", open);
+    });
+    // "✓ סמן כבוצע": מסמן סטטוס "הושלם" ושומר את הטופס כמו שהוא (כולל עריכות שכבר נעשו).
+    const doneBtn = document.getElementById("markDoneBtn");
+    if (doneBtn) doneBtn.addEventListener("click", () => {
+      document.getElementById("f-status").value = "done";
+      document.getElementById("nextCheckField").style.display = "none";
+      document.getElementById("itemForm").requestSubmit();
     });
     document.getElementById("addSubtaskRowBtn").addEventListener("click", () => {
       document.getElementById("subtaskBuilder").insertAdjacentHTML("beforeend", subtaskRowHtml(null, "", ""));

@@ -6,36 +6,29 @@
 // אין כאן חישוב חדש: דחיפות (constants.js), מוני פנסיה (computeMetrics), שינוי יומי מהגיליון, כרטיס הפיננסים הקיים.
 // שוק ההון ופנסיה נטענים מ-Google רק לזיכרון (market.js / pension.js) — שום דבר מזה לא נשמר. בלי סכומים.
 
-import { state, upsert } from "./state.js";
+import { state } from "./state.js";
 import {
-  EMAIL_TO_NAME, STATUS_LABEL, STATUS_ORDER, SHOP_STORE_TYPES, formatDateDisplay, todayStr, esc,
-  isTaskSnoozed, isTaskUrgent, isValidityUrgent, isCheckDue, validityLabel, daysUntil,
+  STATUS_LABEL, SHOP_STORE_TYPES, formatDateDisplay, todayStr, esc,
+  isTaskUrgent, isTaskSnoozed, compareTasks,
 } from "./constants.js";
-import { currentUser } from "./auth.js";
 import { showScreen } from "./nav.js";
 import {
   isConnected as calIsConnected, getEvents as calGetEvents, getLastFetchedAt as calGetLastFetchedAt,
   getLastError as calGetLastError, connectCalendar, fetchEvents as calFetchEvents, getEventType, hasUnknownSourceEvents, CALENDAR_TYPES,
 } from "./calendar.js";
-import { openItemForm, openTaskDetail, openProjectDetail, quickAddTask, quickAddShoppingItem } from "./forms.js";
-import { toast, showUndoToast } from "./toast.js";
+import { openProjectDetail, quickAddTask, quickAddShoppingItem } from "./forms.js";
+import { toast } from "./toast.js";
+import { myName, chip, taskRowHtml, wireTaskRows, pruneTaskWaiting, resetTaskWaiting } from "./task-row.js";
 import { canSeeMarket, refreshMarket, getMarketSummary } from "./market.js";
 import { canSeePension, refreshPension, getPensionSummary } from "./pension.js";
 import { getValidToken, requestToken, getMarketSheetId, getPensionSheetId } from "./drive.js";
 
 let homeView = "today"; // "today" | "week"
 let shopStore = SHOP_STORE_TYPES[0];
-let waitingFor = null; // מזהה משימה שמחכה לתאריך בדיקה (בחירת "ממתין")
-let waitingDate = "";
 let handlers = { openFinanceTab: () => showScreen("finance"), toggleRoutine: () => {} };
 export function setHomeHandlers(h) { handlers = { ...handlers, ...h }; }
 
 const $ = (id) => document.getElementById(id);
-const myName = () => {
-  const u = currentUser();
-  return (u && u.email && EMAIL_TO_NAME[u.email]) || null;
-};
-const chip = (text, tone = "neutral") => `<span class="h-chip h-chip-${tone}">${esc(text)}</span>`;
 const count = (n, one, many) => (n === 1 ? one : `${n} ${many}`); // "פריט אחד" ולא "1 פריטים"
 const emptyMsg = (text) => `<div class="home-empty">${text}</div>`;
 // לפני הסנכרון הראשון: שלד טעינה, או הסבר כשאין גישה (אחרת השלד נשאר לנצח).
@@ -240,107 +233,23 @@ function renderRoutinesCard() {
 
 // ---- משימות דחופות (אינטראקטיבי) ----
 
-// אותה הגדרת דחיפות כמו בדשבורד המשימות ובתקציר היומי (isTaskUrgent). "שלי" קודם, אחר כך שעה, ואז קרבת תוקף/בדיקה.
+// אותה הגדרת דחיפות ואותו דירוג כמו במסך המשימות המלא (constants.js). השורה והפעולות — task-row.js.
 function urgentTasks() {
   const today = todayStr();
   const me = myName();
-  const rank = (t) => {
-    const r = [isValidityUrgent(t, today) ? daysUntil(t.validUntil, today) : null, isCheckDue(t, today) ? daysUntil(t.nextCheckDate, today) : null].filter((n) => n !== null);
-    return r.length ? Math.min(...r) : 9999;
-  };
-  return state.tasks
-    .filter((t) => isTaskUrgent(t, today))
-    .sort((a, b) => (me ? (b.owner === me) - (a.owner === me) : 0) || (a.dueTime || "00:00").localeCompare(b.dueTime || "00:00") || rank(a) - rank(b));
+  return state.tasks.filter((t) => isTaskUrgent(t, today)).sort((a, b) => compareTasks(a, b, { today, me }));
 }
 
-function taskRow(t) {
-  const today = todayStr();
-  const me = myName();
-  const project = t.projectId ? state.projects.find((p) => p.id === t.projectId) : null;
-  const overdue = t.dueDate && t.dueDate < today;
-  const checkDue = isCheckDue(t, today);
-  const chips = [
-    t.priority === "דחוף" ? chip("דחוף", "danger") : "",
-    overdue ? chip("באיחור", "danger") : t.dueDate === today ? chip("יעד: היום") : "",
-    t.dueTime ? chip(t.dueTime) : "",
-    isValidityUrgent(t, today) ? chip(validityLabel(t, today), "warn") : "",
-    checkDue ? chip("זמן לבדוק מול הגורם", "warn") : "",
-    project ? chip(`פרויקט: ${project.name}`) : "",
-    t.category ? chip(t.category) : "",
-    me && t.owner && t.owner !== me ? chip(t.owner) : "",
-  ].join("");
-  const dot = checkDue ? "waiting" : t.priority === "דחוף" || overdue ? "urgent" : "normal";
-  const selected = waitingFor === t.id ? "waiting" : t.status;
-  return `<li class="h-task" data-task="${esc(t.id)}">
-    <span class="h-dot ${dot}"></span>
-    <div class="h-task-main">
-      <button type="button" class="h-task-title" data-act="open">${esc(t.name)}</button>
-      <div class="h-task-meta">${chips}</div>
-    </div>
-    <div class="h-task-actions">
-      <select class="h-status" data-act="status" aria-label="סטטוס: ${esc(t.name)}">${STATUS_ORDER.map((s) => `<option value="${s}" ${s === selected ? "selected" : ""}>${STATUS_LABEL[s]}</option>`).join("")}</select>
-      <button type="button" class="h-done" data-act="done">✓ בוצע</button>
-      <button type="button" class="h-edit" data-act="edit" aria-label="עריכה: ${esc(t.name)}" title="עריכה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 6.5 4 4"/></svg></button>
-    </div>
-    ${checkDue && waitingFor !== t.id ? `<div class="h-wait"><button type="button" class="icon-edit-btn" data-act="redate">תאריך בדיקה חדש</button></div>` : ""}
-    ${waitingFor === t.id
-      ? `<div class="h-wait"><label>תאריך בדיקה הבא <input type="date" data-act="wait-date" value="${esc(waitingDate)}"></label>
-          <button type="button" class="btn-primary" data-act="wait-save">שמירה</button>
-          <button type="button" class="btn-secondary" data-act="wait-cancel">ביטול</button></div>`
-      : ""}
-  </li>`;
-}
-
-async function markDone(t) {
-  const previous = { ...t };
-  await upsert("task", { ...t, status: "done", nextCheckDate: null });
-  showUndoToast(`✓ בוצע: ${t.name}`, () => upsert("task", previous));
-}
-
-async function changeStatus(t, status) {
-  if (status === "done") { waitingFor = null; await markDone(t); return; }
-  if (status === "waiting") { // "ממתין" מחייב תאריך בדיקה — אחרת המשימה לא תחזור להזכיר
-    waitingFor = t.id;
-    waitingDate = t.nextCheckDate && t.nextCheckDate > todayStr() ? t.nextCheckDate : "";
-    renderTasksCard();
-    return;
-  }
-  waitingFor = null;
-  await upsert("task", { ...t, status, nextCheckDate: null });
-  toast(`הסטטוס עודכן: ${STATUS_LABEL[status]}`);
-}
-
-async function saveWaiting(t) {
-  if (!waitingDate) { toast("צריך לבחור תאריך בדיקה"); return; }
-  const date = waitingDate;
-  waitingFor = null;
-  waitingDate = "";
-  const updated = { ...t, status: "waiting", nextCheckDate: date };
-  await upsert("task", updated);
-  toast(isTaskSnoozed(updated) ? `ממתין — יחזור להופיע ב-${formatDateDisplay(date)}` : "ממתין — תאריך הבדיקה הגיע");
-  renderTasksCard();
-}
-
-function renderTasksCard() {
+export function renderTasksCard() {
   card("hcTasks", (el) => {
     if (!state.sync.ready) { el.innerHTML = skeleton(); $("hcTasksCount").textContent = ""; return; }
     const list = urgentTasks();
-    if (waitingFor && !list.some((t) => t.id === waitingFor)) waitingFor = null;
+    pruneTaskWaiting();
     $("hcTasksCount").textContent = list.length ? count(list.length, "דחופה אחת", "דחופות") : "";
-    el.innerHTML = list.length ? `<ul class="h-tasks">${list.map(taskRow).join("")}</ul>` : emptyMsg("אין משימות דחופות כרגע 🎉");
-    el.querySelectorAll("[data-task]").forEach((li) => {
-      const id = li.dataset.task;
-      const task = () => state.tasks.find((x) => x.id === id);
-      const on = (act, evt, fn) => li.querySelectorAll(`[data-act="${act}"]`).forEach((n) => n.addEventListener(evt, (e) => { const t = task(); if (t) fn(t, e); }));
-      on("open", "click", () => openTaskDetail(id));
-      on("edit", "click", () => openItemForm("task", id));
-      on("done", "click", (t) => { waitingFor = null; markDone(t); });
-      on("status", "change", (t, e) => changeStatus(t, e.target.value));
-      on("redate", "click", (t) => changeStatus(t, "waiting"));
-      on("wait-date", "input", (_t, e) => { waitingDate = e.target.value; });
-      on("wait-save", "click", saveWaiting);
-      on("wait-cancel", "click", () => { waitingFor = null; waitingDate = ""; renderTasksCard(); });
-    });
+    el.innerHTML = list.length
+      ? `<ul class="h-tasks">${list.map((t) => taskRowHtml(t, { project: t.projectId ? state.projects.find((p) => p.id === t.projectId) : null })).join("")}</ul>`
+      : emptyMsg("אין משימות דחופות כרגע 🎉");
+    wireTaskRows(el);
   });
 }
 
@@ -414,7 +323,7 @@ export function renderHub() {
 // בכניסה למסך: "היום" כברירת מחדל; אם כבר יש טוקן Drive תקף — טוענים את המדדים בלי לחיצה.
 export function onHomeEnter() {
   homeView = "today";
-  waitingFor = null;
+  resetTaskWaiting();
   renderHub();
   if (getValidToken()) loadSheets();
 }

@@ -4,7 +4,7 @@ import { loadState, resetAll, upsert, state, setChangeHandler, setSyncHandler } 
 import { CATEGORY_LIST, todayStr, splitBulkText } from "./constants.js";
 import {
   renderAll, renderTasks, setCategoryFilter, getCategoryFilter, setTaskSearchQuery, setRoutineToggleHandler,
-  getActiveStoreType, resetShopCategoryState, resetFinanceView,
+  getActiveStoreType, resetShopCategoryState, resetTaskGroupState, resetFinanceView,
 } from "./render.js";
 import { openItemForm, bulkAddShoppingItems, migrateLegacyInStockShoppingItems } from "./forms.js";
 import { wireHome, onHomeEnter } from "./home.js";
@@ -258,6 +258,7 @@ async function main() {
   setToastHandler((title, body) => toast(body ? `${title} — ${body}` : title, 6000));
   setScreenEnterHandler((name) => {
     if (name === "shopping") resetShopCategoryState();
+    if (name === "tasks") resetTaskGroupState();
     resetFinanceView(); // נתוני שוק ההון נמחקים מהזיכרון בכל מעבר מסך (וחוזרים ל"מבט מהיר") — לא נשמרים בין ביקורים
     if (name === "hub") onHomeEnter();
   });

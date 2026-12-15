@@ -557,3 +557,22 @@ html[dir="ltr"] .mk-range-dot { transform: translateX(-50%); }
 .cal-select-row label { min-width: 0; overflow-wrap: anywhere; }
 .cal-type-select { font-family: inherit; font-size: 12.5px; padding: 5px 8px; border: 1px solid #E5E2DB; border-radius: 8px; background: #fff; }
 .h-metric .h-chip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* מסך המשימות המלא: קבוצות accordion (אותו דפוס כמו קניות/אריזה) עם שורות h-task משותפות */
+.tg-body.open { max-height: 40000px; }
+.tg .h-tasks { padding: 0 14px; }
+.tg .h-task:first-child { border-top: none; }
+.tg-body { background: var(--bg-card); border-radius: 0 0 10px 10px; }
+.tg-done .cat-accordion-head { color: var(--text-secondary); }
+.h-task-done .h-task-title { text-decoration: line-through; color: var(--text-secondary); font-weight: 500; }
+.h-dot.done { background: #2f9e58; }
+
+/* כרטיס עריכת משימה: שורות זוגיות + "עוד פרטים" מתקפל (Family_OS_Tasks_Screen_Redesign_Brief.md) */
+.form-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.form-field-narrow { max-width: 50%; }
+.big-done-btn { width: 100%; background: rgba(47,158,88,.14); color: #1f6b3b; border: 1px solid rgba(47,158,88,.35); border-radius: 8px; padding: 11px; font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer; margin-bottom: 14px; }
+.big-done-btn:hover { background: rgba(47,158,88,.24); }
+.more-toggle { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: none; border-top: 1px dashed #E0DCD2; color: var(--accent-fin); font-weight: 700; font-size: 13px; font-family: inherit; padding: 10px 0; cursor: pointer; margin-top: 4px; }
+.more-toggle.open .cat-arrow { transform: rotate(90deg); }
+.more-fields { display: none; padding-top: 6px; }
+.more-fields.open { display: block; }

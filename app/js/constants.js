@@ -60,6 +60,20 @@ export function isTaskUrgent(t, today = todayStr()) {
   if (t.status === "done" || isTaskSnoozed(t, today)) return false;
   return (!!t.dueDate && t.dueDate <= today) || t.priority === "דחוף" || isValidityUrgent(t, today) || isCheckDue(t, today);
 }
+// דירוג משולב אחד לרשימות משימות (מסך הבית + מסך המשימות): דחופות ← רגילות ← ממתינות-שקטות.
+// בתוך דחופות: "שלי" קודם, אחר כך שעה, אחר כך קרבת תוקף/בדיקה — בדיוק כפי שהיה בבית. בלי בורר ידני.
+export function compareTasks(a, b, { today = todayStr(), me = null } = {}) {
+  const tier = (t) => (isTaskUrgent(t, today) ? 0 : isTaskSnoozed(t, today) ? 2 : 1);
+  const rank = (t) => {
+    const r = [isValidityUrgent(t, today) ? daysUntil(t.validUntil, today) : null, isCheckDue(t, today) ? daysUntil(t.nextCheckDate, today) : null].filter((n) => n !== null);
+    return r.length ? Math.min(...r) : 9999;
+  };
+  const ta = tier(a), tb = tier(b);
+  if (ta !== tb) return ta - tb;
+  const mine = me ? (b.owner === me) - (a.owner === me) : 0;
+  if (ta === 0) return mine || (a.dueTime || "00:00").localeCompare(b.dueTime || "00:00") || rank(a) - rank(b);
+  return mine || (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
+}
 export function validityLabel(t, today = todayStr()) {
   if (!t.validUntil) return "";
   const n = daysUntil(t.validUntil, today);

@@ -32,7 +32,7 @@ messaging.onBackgroundMessage((payload) => {
   });
 });
 
-const CACHE = "family-os-v34";
+const CACHE = "family-os-v35";
 const SHELL = [
   "./",
   "./index.html",
@@ -45,6 +45,7 @@ const SHELL = [
   "./js/seed.js",
   "./js/render.js",
   "./js/home.js",
+  "./js/task-row.js",
   "./js/forms.js",
   "./js/notifications.js",
   "./js/toast.js",
