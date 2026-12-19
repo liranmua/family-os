@@ -29,6 +29,7 @@ export const myName = () => {
 };
 export const chip = (text, tone = "neutral") => `<span class="h-chip h-chip-${tone}">${esc(text)}</span>`;
 
+const mailIcon = (t) => (t.source === "email" ? `<span class="h-mail" title="מהמייל" aria-label="מהמייל">📧</span> ` : "");
 const EDIT_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 6.5 4 4"/></svg>`;
 
 // opts.full — מסך המשימות המלא (תגית יעד עתידי / ממתין / תתי-משימות); opts.group — "project" | "category": התגית של הקבוצה לא חוזרת בשורה.
@@ -56,7 +57,7 @@ export function taskRowHtml(t, { full = false, group = null, project = null } = 
   return `<li class="h-task" data-task="${esc(t.id)}">
     <span class="h-dot ${dot}"></span>
     <div class="h-task-main">
-      <button type="button" class="h-task-title" data-act="open">${esc(t.name)}</button>
+      <button type="button" class="h-task-title" data-act="open">${mailIcon(t)}${esc(t.name)}</button>
       <div class="h-task-meta">${chips}</div>
     </div>
     <div class="h-task-actions">
@@ -77,7 +78,7 @@ export function taskRowHtml(t, { full = false, group = null, project = null } = 
 export function doneTaskRowHtml(t) {
   return `<li class="h-task h-task-done" data-task="${esc(t.id)}">
     <span class="h-dot done"></span>
-    <div class="h-task-main"><button type="button" class="h-task-title" data-act="open">${esc(t.name)}</button></div>
+    <div class="h-task-main"><button type="button" class="h-task-title" data-act="open">${mailIcon(t)}${esc(t.name)}</button></div>
     <div class="h-task-actions"><button type="button" class="h-edit" data-act="edit" aria-label="עריכה: ${esc(t.name)}" title="עריכה">${EDIT_ICON}</button></div>
   </li>`;
 }

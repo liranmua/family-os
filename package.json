@@ -4,9 +4,11 @@
   "type": "module",
   "description": "סקריפט מתוזמן (GitHub Actions) ששולח Push אמיתי דרך FCM — לא חלק מהאפליקציה עצמה (app/ נשארת ללא תלויות).",
   "scripts": {
-    "send-push": "node scripts/send-push.mjs"
+    "send-push": "node scripts/send-push.mjs",
+    "test": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
-    "firebase-admin": "^12.6.0"
+    "firebase-admin": "^12.6.0",
+    "google-auth-library": "^9.15.1"
   }
 }

@@ -31,3 +31,6 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
           TZ: Asia/Jerusalem
+          # גשר Sheets (scripts/sheets-sync.mjs). חסר סוד = מדלגים על החלק שלו.
+          EMAIL_SHEET_ID: ${{ secrets.EMAIL_SHEET_ID }}
+          SNAPSHOT_SHEET_ID: ${{ secrets.SNAPSHOT_SHEET_ID }}

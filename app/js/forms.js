@@ -136,6 +136,9 @@ export async function migrateLegacyInStockShoppingItems() {
 
 // ---- מודאל פירוט משימה ----
 
+// קישור מייל מותר רק לדומיין של Gmail (גם הסקריפט שיוצר את המשימה מסנן, וכאן הגנה נוספת).
+const mailLink = (u) => typeof u === "string" && u.startsWith("https://mail.google.com/");
+
 export function openTaskDetail(taskId) {
   const t = state.tasks.find((x) => x.id === taskId);
   if (!t) return;
@@ -172,6 +175,15 @@ export function openTaskDetail(taskId) {
       <div class="modal-meta-grid">
         ${metaItems.map(([k, v]) => `<div class="meta-item"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join("")}
       </div>
+      ${
+        t.source === "email"
+          ? `<div class="modal-section"><h4>📧 מהמייל</h4>
+              <div class="mail-card">
+                ${t.emailSummary ? `<p class="mail-summary">${esc(t.emailSummary)}</p>` : ""}
+                ${mailLink(t.sourceUrl) ? `<a class="btn-secondary mail-open" href="${escAttr(t.sourceUrl)}" target="_blank" rel="noopener">פתיחת המייל</a>` : ""}
+              </div></div>`
+          : ""
+      }
       ${
         t.next && t.next !== "—"
           ? `<div class="modal-section"><h4>השלב הבא</h4><p style="font-size:13.5px">${esc(t.next)}</p></div>`

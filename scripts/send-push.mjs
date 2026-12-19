@@ -8,6 +8,7 @@
 // לא יודע/רואה את הערך בשום שלב מלבד קריאה מ-env בזמן ריצה ב-CI.
 
 import admin from "firebase-admin";
+import { syncEmailSheet, writeDailySnapshot } from "./sheets-sync.mjs";
 
 // כל השעות ב-Firestore (בלוקים/משימות) הן שעון ישראל; runner של GitHub Actions רץ ב-UTC.
 // חייב להיקבע לפני כל שימוש ב-Date (גם ה-workflow מגדיר TZ — כאן כגיבוי).
@@ -245,6 +246,17 @@ async function main() {
     lastSends: [...sendLog, ...(prev.lastSends || [])].slice(0, 10),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
+
+  // גשר ל-Google Sheets (Family_OS_Email_Snapshot_Brief.md) — אחרי שהפוש הושלם ונשמר, וכל כשל בו נבלע:
+  // לא מפיל את הפוש ולא את ה-job. משתמש במשימות ובקניות שכבר נטענו למעלה. בלוג רק מספרים וקודי שגיאה.
+  try {
+    const sheetsCtx = { famRef, keyJson, tasks, shopping, now, env: process.env, dryRun: process.env.SHEETS_DRY_RUN === "1" };
+    await syncEmailSheet(sheetsCtx);
+    await writeDailySnapshot(sheetsCtx);
+    if (sheetsCtx.reads) console.log(`sheets: ${sheetsCtx.reads} extra firestore reads`);
+  } catch {
+    console.log("sheets: failed");
+  }
 }
 
 main().catch((e) => {
