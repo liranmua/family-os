@@ -25,26 +25,84 @@ test("דחיפות ודירוג זהים לאפליקציה (שילובים)", (
   assert.deepEqual(a, b);
 });
 
-// ---- תאריכים ----
-test("פענוח תאריכים", () => {
-  assert.equal(L.parseDate("2026-12-05"), "2026-12-05");
-  assert.equal(L.parseDate("2026-12-05T10:00:00"), "2026-12-05");
-  assert.equal(L.parseDate("5/12/2026"), "2026-12-05");
-  assert.equal(L.parseDate("05.12.2026"), "2026-12-05");
-  assert.equal(L.parseDate("עד 05.12.2026 בערב"), "2026-12-05");
-  assert.equal(L.parseDate("5-12-26"), "2026-12-05");
-  assert.equal(L.parseDate("31/02/2026"), null);
-  assert.equal(L.parseDate("12/13/2026"), null);
-  assert.equal(L.parseDate("מחר"), null);
-  assert.equal(L.parseDate(""), null);
-  assert.equal(L.parseDate(undefined), null);
+// ---- תאריכים (לוקאל אמריקאי: M/D/YYYY; E מספרי בלבד) ----
+const SERIAL_1218_1145 = 46374.489583333336; // 12/18/2026 11:45:00
+const SERIAL_1218 = 46374;                  // 12/18/2026 (בלי שעה)
+
+test("מספר סריאלי -> תאריך", () => {
+  assert.equal(L.serialToIso(SERIAL_1218_1145), "2026-12-18");
+  assert.equal(L.serialToIso(SERIAL_1218), "2026-12-18");
+  assert.equal(L.serialToIso(46387.99998842592), "2026-12-31"); // 23:59:59 נשאר באותו יום
+  assert.equal(L.serialToIso(46645), "2027-09-15");
+  assert.equal(L.serialToIso(5), null);          // לא תאריך סביר
+  assert.equal(L.serialToIso(9999999), null);
+  assert.equal(L.serialToIso("46374"), null);    // מחרוזת אינה סריאלי
+  assert.equal(L.serialToIso(NaN), null);
 });
 
-test("תאריך יעד: I קודם, אחר כך E, אחרת ריק", () => {
-  const base = { n: 2, A: "", B: "משימה", C: "", D: "", F: "", G: "", H: "", J: "" };
-  assert.equal(L.buildTaskFromRow({ ...base, I: "2026-12-30", E: "01/01/2027" }, "TSK-001").dueDate, "2026-12-30");
-  assert.equal(L.buildTaskFromRow({ ...base, I: "לא תאריך", E: "01/01/2027" }, "TSK-001").dueDate, "2027-01-01");
-  assert.equal(L.buildTaskFromRow({ ...base, I: "", E: "בקרוב" }, "TSK-001").dueDate, null);
+test("מספר סריאלי -> טקסט אמריקאי (למפתח שורה תואם לאחור)", () => {
+  assert.equal(L.serialToUsText(SERIAL_1218_1145), "12/18/2026 11:45:00");
+  assert.equal(L.serialToUsText(SERIAL_1218), "12/18/2026");
+  assert.equal(L.serialToUsText(46387.99998842592), "12/31/2026 23:59:59");
+  assert.equal(L.serialToUsText(46387.999999999), "1/1/2027"); // עיגול שנייה גולש ליום הבא
+  assert.equal(L.serialToUsText(46374 + 9 / 24 + 5 / 1440 + 3 / 86400), "12/18/2026 9:05:03");
+});
+
+test("מחרוזת A/I: M/D/YYYY עם שעה אופציונלית, או ISO; בלי ניחושים", () => {
+  assert.equal(L.parseUsDate("12/18/2026 11:45:00"), "2026-12-18");
+  assert.equal(L.parseUsDate("12/18/2026 9:05"), "2026-12-18");
+  assert.equal(L.parseUsDate("12/18/2026 9:05:00 PM"), "2026-12-18");
+  assert.equal(L.parseUsDate("2/3/2026"), "2026-02-03");            // פברואר 3, לא 2 במרץ
+  assert.equal(L.parseUsDate("3/2/2026"), "2026-03-02");            // מרץ 2
+  assert.equal(L.parseUsDate("2026-12-18"), "2026-12-18");
+  assert.equal(L.parseUsDate("2026-12-18T11:45:00"), "2026-12-18");
+  assert.equal(L.parseUsDate("18/12/2026"), null);                  // חודש 18 — לא הופכים ל-dd/mm
+  assert.equal(L.parseUsDate("2/30/2026"), null);
+  assert.equal(L.parseUsDate("12/18/26"), null);
+  assert.equal(L.parseUsDate("עד 12/18/2026"), null);               // לא מחפשים בתוך טקסט
+  assert.equal(L.parseUsDate("בקרוב"), null);
+  assert.equal(L.parseUsDate(""), null);
+  assert.equal(L.parseUsDate(undefined), null);
+});
+
+test("תאריך יעד: I (מספר/מחרוזת) ואז E רק אם מספר סריאלי; טקסט ב-E נשאר בלי תאריך", () => {
+  const row = (o) => ({ n: 2, A: "", B: "משימה", C: "", D: "", F: "", G: "", H: "", J: "", E: "", I: "", ...o });
+  // I
+  assert.equal(L.dueDateFromRow(row({ I: SERIAL_1218_1145 })), "2026-12-18");
+  assert.equal(L.dueDateFromRow(row({ I: "12/18/2026 11:45:00" })), "2026-12-18");
+  assert.equal(L.dueDateFromRow(row({ I: "2026-12-30" })), "2026-12-30");
+  // E: רק מספר
+  assert.equal(L.dueDateFromRow(row({ E: 46645 })), "2027-09-15");
+  ["לא צוין", "בהקדם האפשרי", "בערך ספטמבר 2027", "12/18/2026", "2026-12-18", "18/12/2026", "9/2027"].forEach((t) =>
+    assert.equal(L.dueDateFromRow(row({ E: t })), null, `E="${t}" לא אמור להפוך לתאריך`));
+  // I קודם ל-E
+  assert.equal(L.dueDateFromRow(row({ I: "12/18/2026", E: 46645 })), "2026-12-18");
+  // I לא תקין -> נופלים ל-E מספרי, ואחרת null
+  assert.equal(L.dueDateFromRow(row({ I: "בקרוב", E: 46645 })), "2027-09-15");
+  assert.equal(L.dueDateFromRow(row({ I: "בקרוב", E: "בהקדם האפשרי" })), null);
+  assert.equal(L.dueDateFromRow(row({})), null);
+  // והמשימה עצמה
+  assert.equal(L.buildTaskFromRow(row({ E: "לא צוין" }), "TSK-001").dueDate, null);
+  assert.equal(L.buildTaskFromRow(row({ I: SERIAL_1218_1145, E: "לא צוין" }), "TSK-001").dueDate, "2026-12-18");
+});
+
+test("normalizeRows: A/E/I מספריים נשמרים כמספר, והשאר טקסט", () => {
+  const rows = L.normalizeRows([["כותרות"], [SERIAL_1218_1145, "שם", 123, "", 46645, "פעיל", "https://mail.google.com/x", "TASK", "12/18/2026"]]);
+  assert.equal(typeof rows[0].A, "number");
+  assert.equal(typeof rows[0].E, "number");
+  assert.equal(rows[0].I, "12/18/2026");
+  assert.equal(rows[0].C, "123");
+});
+
+test("מפתח שורה ללא קישור זהה לפני ואחרי המעבר ל-UNFORMATTED_VALUE (בלי משימות כפולות)", () => {
+  const legacy = L.rowKey({ A: "12/18/2026 11:45:00", B: "שם", G: "" }); // כך נרשם כשקראנו FORMATTED_VALUE
+  const now = L.rowKey({ A: SERIAL_1218_1145, B: "שם", G: "" });
+  assert.equal(now, legacy);
+  assert.equal(L.hashKey(now), L.hashKey(legacy));
+  const rowsNow = [{ n: 2, A: SERIAL_1218_1145, B: "שם", C: "", D: "", E: "", F: "פעיל", G: "", H: "", I: "", J: "" }];
+  const p = L.planEmailSync({ rows: rowsNow, state: { keys: [L.hashKey(legacy)] }, tasks: [] });
+  assert.equal(p.creates.length, 0);
+  assert.equal(L.rowKey({ A: "x", B: "y", G: "https://mail.google.com/k" }), "https://mail.google.com/k");
 });
 
 test("sourceUrl רק מ-https://mail.google.com/, ומבנה המשימה כמו quickAddTask", () => {

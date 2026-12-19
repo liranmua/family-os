@@ -274,3 +274,43 @@ test("קריאות Firestore שהמודול מוסיף: 2 להרצה רגילה;
   await capture(async () => { await syncEmailSheet(ctx2); await writeDailySnapshot(ctx2); });
   assert.equal(ctx2.reads, 2 + 3, "ביום תמונת המצב: + פרויקט אחד לכל קריאה");
 });
+
+test("הקריאה לטבלה שולחת UNFORMATTED_VALUE + SERIAL_NUMBER, ותאריכים מספריים מפוענחים (לוקאל אמריקאי)", async () => {
+  const fs = fakeFirestore();
+  const calls = [];
+  const SERIAL = 46374.489583333336; // 12/18/2026 11:45:00
+  const values = [
+    HEAD,
+    [SERIAL, "שורה ישנה", "", "", "לא צוין", "פעיל", "", "TASK", SERIAL],
+  ];
+  const request = async ({ method, url, data, params }) => {
+    calls.push({ method, url: String(url).replace(/spreadsheets\/[^/]+/, "spreadsheets/ID"), params, data });
+    return { data: method === "GET" && /\/values\//.test(url) ? { values: structuredClone(values) } : {} };
+  };
+  const ctxFor = () => ({ famRef: fs.famRef, request, tasks: [], shopping: [], now: NOW, env: { EMAIL_SHEET_ID: SECRET_ID } });
+  // הרצה ראשונה: רושמת (מפתח שורה ללא קישור נבנה מ-A כטקסט אמריקאי)
+  await capture(() => syncEmailSheet(ctxFor()));
+  const get = calls.find((c) => c.method === "GET");
+  assert.equal(get.params.valueRenderOption, "UNFORMATTED_VALUE");
+  assert.equal(get.params.dateTimeRenderOption, "SERIAL_NUMBER");
+  assert.equal(get.params.majorDimension, "ROWS");
+  const { hashKey } = await import("./sheets-logic.mjs");
+  assert.deepEqual(fs.cols.meta.get("emailSync").keys, [hashKey("12/18/2026 11:45:00|שורה ישנה")]);
+  // "ליצור": E טקסט לא הופך לתאריך, I סריאלי כן
+  values[1][9] = "ליצור";
+  const tasks = [];
+  await capture(() => syncEmailSheet({ ...ctxFor(), tasks }));
+  const t = [...fs.cols.tasks.values()][0];
+  assert.equal(t.dueDate, "2026-12-18");
+  assert.equal(t.emailKey, "12/18/2026 11:45:00|שורה ישנה");
+  // בלי I: E טקסט -> אין תאריך; E סריאלי -> תאריך
+  const mk = (e, i) => [HEAD, ["12/01/2026 8:00:00", "שורה", "", "", e, "פעיל", "", "TASK", i, "ליצור"]];
+  for (const [e, i, want] of [["בהקדם האפשרי", "", null], ["בערך ספטמבר 2027", "", null], [46645, "", "2027-09-15"], ["12/18/2026", "", null]]) {
+    const fsx = fakeFirestore();
+    fsx.cols.meta = new Map([["emailSync", { keys: [] }]]);
+    const vals = mk(e, i);
+    const req = async ({ method, url }) => ({ data: method === "GET" && /\/values\//.test(url) ? { values: structuredClone(vals) } : {} });
+    await capture(() => syncEmailSheet({ famRef: fsx.famRef, request: req, tasks: [], shopping: [], now: NOW, env: { EMAIL_SHEET_ID: SECRET_ID } }));
+    assert.equal([...fsx.cols.tasks.values()][0].dueDate, want, `E=${JSON.stringify(e)}`);
+  }
+});

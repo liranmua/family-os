@@ -30,16 +30,51 @@ function validIso(y, m, d) {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
-// ISO (גם עם שעה אחריו), או dd/mm/yyyy | dd.mm.yyyy | dd-mm-yyyy (שנה של 2 ספרות = 20yy). גם בתוך טקסט חופשי.
-export function parseDate(text) {
+// ---- תאריכים בטבלת המיילים (לוקאל אמריקאי) ----
+// הטבלה נקראת עם UNFORMATTED_VALUE + SERIAL_NUMBER: תא תאריך חוזר כמספר סריאלי של Sheets (ימים מ-30/12/1899, השבר = שעה),
+// וטקסט חוזר כמו שהוא. אין ניחושי יום/חודש: טקסט חופשי לעולם לא הופך לתאריך.
+const SHEETS_EPOCH = Date.UTC(1899, 11, 30);
+const dayToIso = (days) => {
+  const dt = new Date(SHEETS_EPOCH + days * 86400000);
+  return validIso(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+};
+
+// מספר סריאלי -> "YYYY-MM-DD" (טווח סביר 2000–2100 בלבד; כל מספר אחר אינו תאריך).
+export function serialToIso(n) {
+  if (typeof n !== "number" || !Number.isFinite(n)) return null;
+  return dayToIso(Math.floor(n));
+}
+
+// מספר סריאלי -> הטקסט כפי ש-Sheets בלוקאל אמריקאי היה מציג ("M/D/YYYY H:MM:SS", או "M/D/YYYY" בלי שעה).
+// משמש לבניית אותו מפתח שורה כמו לפני המעבר ל-UNFORMATTED_VALUE (כדי לא ליצור משימות כפולות).
+export function serialToUsText(n) {
+  if (!serialToIso(n)) return String(n);
+  let days = Math.floor(n);
+  let secs = Math.round((n - days) * 86400);
+  if (secs >= 86400) { days += 1; secs -= 86400; }
+  const [y, m, d] = dayToIso(days).split("-").map(Number);
+  const date = `${m}/${d}/${y}`;
+  if (secs === 0) return date;
+  const p = (x) => String(x).padStart(2, "0");
+  return `${date} ${Math.floor(secs / 3600)}:${p(Math.floor((secs % 3600) / 60))}:${p(secs % 60)}`;
+}
+
+// מחרוזת תאריך מ-A/I: M/D/YYYY עם שעה אופציונלית (H:MM / H:MM:SS / AM/PM), או ISO. מעוגן לכל המחרוזת — בלי חיפוש בתוך טקסט.
+export function parseUsDate(text) {
   const s = String(text ?? "").trim();
   if (!s) return null;
-  let m = /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(s);
+  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?Z?)?$/.exec(s);
   if (m) return validIso(+m[1], +m[2], +m[3]);
-  m = /(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/.exec(s);
-  if (m) return validIso(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]);
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,]+\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp][Mm])?)?$/.exec(s);
+  if (m) return validIso(+m[3], +m[1], +m[2]); // חודש/יום/שנה. 18/12/2026 -> חודש 18 לא תקין -> null, לא מנחשים.
   return null;
 }
+
+// תא שיכול להיות תאריך (A, I): מספר = סריאלי, מחרוזת = M/D/YYYY.
+export const dateFromCell = (v) => (typeof v === "number" ? serialToIso(v) : parseUsDate(v));
+
+// תאריך יעד למשימה: I (מספר או מחרוזת), ואחרת E — אבל E רק כשהוא מספר סריאלי. טקסט ב-E ("לא צוין", "בערך ספטמבר 2027") נשאר טקסט.
+export const dueDateFromRow = (row) => dateFromCell(row.I) || (typeof row.E === "number" ? serialToIso(row.E) : null) || null;
 
 const TZ = "Asia/Jerusalem";
 // תאריך/שעה בישראל, בלי תלות ב-TZ של התהליך.
@@ -78,14 +113,19 @@ export const hashKey = (key) => createHash("sha256").update(String(key)).digest(
 export function normalizeRows(values) {
   const rows = [];
   (values || []).slice(1).forEach((r, i) => {
-    const c = Array.from({ length: 10 }, (_, k) => (r && r[k] != null ? String(r[k]).trim() : ""));
-    if (c.every((x) => !x)) return;
+    // A, E, I נשארים כמו שהם (מספר סריאלי = תאריך); כל השאר טקסט.
+    const raw = (k) => (r && r[k] != null ? r[k] : "");
+    const text = (k) => String(raw(k)).trim();
+    const keep = (k) => (typeof raw(k) === "number" ? raw(k) : text(k));
+    const c = Array.from({ length: 10 }, (_, k) => (k === 0 || k === 4 || k === 8 ? keep(k) : text(k)));
+    if (c.every((x) => x === "")) return;
     rows.push({ n: i + 2, A: c[0], B: c[1], C: c[2], D: c[3], E: c[4], F: c[5], G: c[6], H: c[7], I: c[8], J: c[9] });
   });
   return rows;
 }
 
-export const rowKey = (row) => row.G || `${row.A}|${row.B}`;
+// מפתח שורה: קישור (G), ואם אין — A|B. A מספרי מומר לטקסט האמריקאי המקורי, כך שהמפתח זהה לזה שנרשם לפני המעבר ל-UNFORMATTED_VALUE.
+export const rowKey = (row) => row.G || `${typeof row.A === "number" ? serialToUsText(row.A) : row.A}|${row.B}`;
 export const mailUrlOrNull = (g) => (typeof g === "string" && g.startsWith("https://mail.google.com/") ? g : null);
 
 export function buildTaskFromRow(row, id) {
@@ -97,7 +137,7 @@ export function buildTaskFromRow(row, id) {
     alsoRelevantTo: [],
     status: "todo",
     taskType: "חד-פעמית",
-    dueDate: parseDate(row.I) || parseDate(row.E) || null,
+    dueDate: dueDateFromRow(row),
     dueTime: null,
     frequency: "חד-פעמי",
     priority: "רגיל",

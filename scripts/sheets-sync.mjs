@@ -19,15 +19,22 @@ const SNAPSHOT_FROM_MIN = 6 * 60 + 30; // ההרצה הראשונה אחרי 06:
 const HEARTBEAT_MS = 60 * 60 * 1000; // "סנכרון אחרון" מתעדכן לכל היותר פעם בשעה כשאין שינוי (חוסך כתיבות)
 
 // ---- לקוח Sheets REST (JWT של google-auth-library) ----
-async function createSheetsClient(keyJson) {
-  const { GoogleAuth } = await import("google-auth-library");
-  const auth = new GoogleAuth({ credentials: JSON.parse(keyJson), scopes: [SCOPE] });
-  const client = await auth.getClient();
+// קריאת ערכים: תאריכים חוזרים כמספר סריאלי (UNFORMATTED_VALUE + SERIAL_NUMBER) — הלוקאל של הטבלה אמריקאי, ופענוח טקסט היה מנחש יום/חודש.
+const READ_PARAMS = { majorDimension: "ROWS", valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" };
+
+// request — להזרקה בבדיקות (ctx.request); בייצור: לקוח JWT של google-auth-library.
+async function createSheetsClient(keyJson, request) {
+  let client = { request };
+  if (!request) {
+    const { GoogleAuth } = await import("google-auth-library");
+    const auth = new GoogleAuth({ credentials: JSON.parse(keyJson), scopes: [SCOPE] });
+    client = await auth.getClient();
+  }
   const call = async (method, url, data, params) => (await client.request({ method, url, data, params })).data;
   const q = (range) => encodeURIComponent(range);
   return {
     async getValues(id, range) {
-      const d = await call("GET", `${BASE}/${id}/values/${q(range)}`, undefined, { majorDimension: "ROWS" });
+      const d = await call("GET", `${BASE}/${id}/values/${q(range)}`, undefined, READ_PARAMS);
       return d.values || [];
     },
     async writeValues(id, data) {
@@ -44,7 +51,7 @@ async function createSheetsClient(keyJson) {
 }
 
 async function getSheets(ctx) {
-  if (!ctx.sheets) ctx.sheets = await createSheetsClient(ctx.keyJson);
+  if (!ctx.sheets) ctx.sheets = await createSheetsClient(ctx.keyJson, ctx.request);
   return ctx.sheets;
 }
 
