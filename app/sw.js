@@ -32,7 +32,7 @@ messaging.onBackgroundMessage((payload) => {
   });
 });
 
-const CACHE = "family-os-v37";
+const CACHE = "family-os-v38";
 const SHELL = [
   "./",
   "./index.html",
@@ -60,6 +60,8 @@ const SHELL = [
   "./js/market-parse.js",
   "./js/pension.js",
   "./js/pension-parse.js",
+  "./js/budget.js",
+  "./js/budget-parse.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",

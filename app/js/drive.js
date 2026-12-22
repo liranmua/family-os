@@ -16,6 +16,7 @@
 
 import { getMeta, setMeta } from "./state.js";
 import { GOOGLE_OAUTH_CLIENT_ID } from "./constants.js";
+import { isDashboardUrl } from "./budget-parse.js";
 
 const CLIENT_ID = GOOGLE_OAUTH_CLIENT_ID;
 // מספר פרויקט הענן (קידומת ה-OAuth Client ID). חובה ב-Picker כדי שה-scope drive.file
@@ -44,7 +45,11 @@ let marketSheetName = null;
 // המזהה לא מוטבע בקוד (ה-repo ציבורי) וגם לא היה עוזר: ב-drive.file הגישה ניתנת רק לקובץ שנבחר ב-Picker.
 let pensionSheetId = null;
 let pensionSheetName = null;
-let tokenCb = null;   // מי מחכה לטוקן (market.js / pension.js)
+// "גיליון תקציב משפחתי" + כתובת הדשבורד המלא (Family_OS_Budget_Tab_Brief.md, ללירן בלבד): מקומית בלבד, לא מוטבעים בקוד.
+let budgetSheetId = null;
+let budgetSheetName = null;
+let budgetDashboardUrl = null;
+let tokenCb = null;   // מי מחכה לטוקן (market.js / pension.js / budget.js)
 let tokenFail = null; // ומה לעשות אם לא התקבל
 
 export function isConnected() { return hasGranted; }
@@ -55,6 +60,17 @@ export function getMarketSheetId() { return marketSheetId; }
 export function getMarketSheetName() { return marketSheetName; }
 export function getPensionSheetId() { return pensionSheetId; }
 export function getPensionSheetName() { return pensionSheetName; }
+export function getBudgetSheetId() { return budgetSheetId; }
+export function getBudgetSheetName() { return budgetSheetName; }
+export function getBudgetDashboardUrl() { return budgetDashboardUrl; }
+// שומר רק כתובת תקינה של Web App (null = מחיקה). מחזיר false אם נדחתה.
+export async function setBudgetDashboardUrl(url) {
+  if (url !== null && !isDashboardUrl(url)) return false;
+  budgetDashboardUrl = url;
+  await setMeta("budgetDashboardUrl", url);
+  onChange();
+  return true;
+}
 export function isDriveReady() { return !!tokenClient; }
 // טוקן תקף אם יש (בלי לבקש חדש) — null אחרת. אותו טוקן drive.file שכבר משמש את ה-Picker.
 export function getValidToken() {
@@ -120,6 +136,9 @@ export async function initDrive(changeHandler) {
   marketSheetName = await getMeta("marketSheetName", null);
   pensionSheetId = await getMeta("pensionSheetId", null);
   pensionSheetName = await getMeta("pensionSheetName", null);
+  budgetSheetId = await getMeta("budgetSheetId", null);
+  budgetSheetName = await getMeta("budgetSheetName", null);
+  budgetDashboardUrl = await getMeta("budgetDashboardUrl", null);
 
   try {
     await loadGis();
@@ -163,6 +182,7 @@ function handleTokenResponse(resp) {
   else if (action === "file") openFilePicker();
   else if (action === "sheet") openSheetPicker("market");
   else if (action === "pensionSheet") openSheetPicker("pension");
+  else if (action === "budgetSheet") openSheetPicker("budget");
   else if (action === "token") {
     const cb = tokenCb;
     tokenCb = null;
@@ -203,6 +223,12 @@ export function pickSheet() {
 export function pickPensionSheet() {
   if (!tokenClient) return;
   ensureToken("pensionSheet", () => openSheetPicker("pension"));
+}
+
+// בחירה חד-פעמית של גיליון התקציב המשפחתי (מההגדרות, ללירן בלבד).
+export function pickBudgetSheet() {
+  if (!tokenClient) return;
+  ensureToken("budgetSheet", () => openSheetPicker("budget"));
 }
 
 let _onFolderPicked = null;
@@ -264,7 +290,7 @@ async function openSheetPicker(kind) {
     .setOAuthToken(accessToken)
     .setAppId(GOOGLE_CLOUD_PROJECT_NUMBER)
     .setDeveloperKey(PICKER_API_KEY)
-    .setTitle(kind === "pension" ? "בחירת גיליון מרשם קופות ופוליסות" : "בחירת גיליון מעקב המניות")
+    .setTitle({ pension: "בחירת גיליון מרשם קופות ופוליסות", budget: "בחירת גיליון התקציב המשפחתי" }[kind] || "בחירת גיליון מעקב המניות")
     .setCallback(async (data) => {
       if (data.action !== google.picker.Action.PICKED) return;
       const doc = data.docs && data.docs[0];
@@ -274,6 +300,11 @@ async function openSheetPicker(kind) {
         pensionSheetName = doc.name;
         await setMeta("pensionSheetId", pensionSheetId);
         await setMeta("pensionSheetName", pensionSheetName);
+      } else if (kind === "budget") {
+        budgetSheetId = doc.id;
+        budgetSheetName = doc.name;
+        await setMeta("budgetSheetId", budgetSheetId);
+        await setMeta("budgetSheetName", budgetSheetName);
       } else {
         marketSheetId = doc.id;
         marketSheetName = doc.name;

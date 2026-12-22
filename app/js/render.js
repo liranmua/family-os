@@ -22,6 +22,8 @@ import { getMarketSheetId as driveGetMarketSheetId, getMarketSheetName as driveG
 import { getFolderId as driveGetFolderId, getFolderName as driveGetFolderName, getLastError as driveGetLastError, pickFolder as drivePickFolder } from "./drive.js";
 import { canSeeMarket, renderMarket, refreshMarket, clearMarketData, setMarketRerender } from "./market.js";
 import { canSeePension, renderPension, refreshPension, clearPensionData, setPensionRerender } from "./pension.js";
+import { canSeeBudget, renderBudget, refreshBudget, clearBudgetData, setBudgetRerender } from "./budget.js";
+import { getBudgetSheetId as driveGetBudgetSheetId, getBudgetSheetName as driveGetBudgetSheetName, pickBudgetSheet as drivePickBudgetSheet, getBudgetDashboardUrl as driveGetBudgetUrl, setBudgetDashboardUrl as driveSetBudgetUrl } from "./drive.js";
 import { getPensionSheetId as driveGetPensionSheetId, getPensionSheetName as driveGetPensionSheetName, pickPensionSheet as drivePickPensionSheet } from "./drive.js";
 import { isPushSupported, isPushGranted, getPushError as pushGetError, enablePush } from "./push.js";
 import { renderHub, renderHomeMetrics, renderTasksCard, setHomeHandlers } from "./home.js";
@@ -726,10 +728,11 @@ export function renderCalendarScreen() {
 
 // אזור הפיננסים: "מבט מהיר" (תמיד) + "📈 שוק ההון" (לירן בלבד — market.js). לכל משתמש אחר: בדיוק כמו קודם, בלי טאבים.
 // "🛡️ פנסיה וביטוח" (pension.js) — אותו מנגנון ואותה הרשאת-צפייה (לירן בלבד), נתונים בזיכרון בלבד.
-let financeSubView = "quick"; // "quick" | "market" | "pension"
+let financeSubView = "quick"; // "quick" | "market" | "pension" | "budget"
 // הנתונים מוצגים גם באריחי מסך הבית; המסך המלא מרונדר רק כשהטאב שלו פתוח (לא כותבים תיק ל-DOM מוסתר).
 setMarketRerender(() => { if (financeSubView === "market") renderMarket(); renderHomeMetrics(); });
 setPensionRerender(() => { if (financeSubView === "pension") renderPension(); renderHomeMetrics(); });
+setBudgetRerender(() => { if (financeSubView === "budget") renderBudget(); }); // תקציב לא מוצג בשום מקום אחר
 setTaskRowRerender(() => { renderTasksCard(); renderTasks(); });
 setHomeHandlers({ openFinanceTab, toggleRoutine: (id) => _onRoutineToggle(id) });
 
@@ -745,6 +748,7 @@ export function resetFinanceView() {
   financeSubView = "quick";
   clearMarketData();
   clearPensionData();
+  clearBudgetData();
   renderHomeMetrics(); // גם האריחים בבית לא מחזיקים ערכים אחרי שהנתונים נמחקו
   renderFinance();
 }
@@ -754,18 +758,21 @@ function renderFinanceTabs() {
   const market = document.getElementById("marketBody");
   const pension = document.getElementById("pensionBody");
   const card = document.getElementById("financeCard");
-  if (!tabs || !market || !pension) return;
+  const budget = document.getElementById("budgetBody");
+  if (!tabs || !market || !pension || !budget) return;
   const mk = canSeeMarket();
-  if (!mk) { financeSubView = "quick"; clearMarketData(); clearPensionData(); }
+  if (!mk) { financeSubView = "quick"; clearMarketData(); clearPensionData(); clearBudgetData(); }
   tabs.hidden = !mk;
   tabs.innerHTML = mk
     ? `<button class="store-tab ${financeSubView === "quick" ? "active" : ""}" data-fin-tab="quick">מבט מהיר</button>
        <button class="store-tab ${financeSubView === "market" ? "active" : ""}" data-fin-tab="market">📈 שוק ההון</button>
-       <button class="store-tab ${financeSubView === "pension" ? "active" : ""}" data-fin-tab="pension">🛡️ פנסיה וביטוח</button>`
+       <button class="store-tab ${financeSubView === "pension" ? "active" : ""}" data-fin-tab="pension">🛡️ פנסיה וביטוח</button>
+       <button class="store-tab ${financeSubView === "budget" ? "active" : ""}" data-fin-tab="budget">📊 תקציב</button>`
     : "";
   card.hidden = financeSubView !== "quick";
   market.hidden = financeSubView !== "market";
   pension.hidden = financeSubView !== "pension";
+  budget.hidden = financeSubView !== "budget";
   tabs.querySelectorAll("[data-fin-tab]").forEach((b) =>
     b.addEventListener("click", () => {
       const to = b.dataset.finTab;
@@ -774,13 +781,16 @@ function renderFinanceTabs() {
       // נתוני הטאב שעוזבים נמחקים מהזיכרון; בכניסה לטאב רענון מחדש (הקריאה מתחילה מלחיצה — חלון ההרשאה של Google לא נחסם)
       clearMarketData();
       clearPensionData();
+      clearBudgetData();
       if (to === "market") refreshMarket();
       else if (to === "pension") refreshPension();
+      else if (to === "budget") refreshBudget();
       renderFinance();
     })
   );
   if (mk && financeSubView === "market") renderMarket();
   if (mk && financeSubView === "pension") renderPension();
+  if (mk && financeSubView === "budget") renderBudget();
 }
 
 export function renderFinance() {
@@ -842,9 +852,13 @@ export function renderPeople() {
 
 // ---- Google Drive (הגדרות: בחירת תיקייה משפחתית ספציפית — קריאה בלבד) ----
 
+let budgetUrlDraft = null; // טקסט שמוקלד ועוד לא נשמר — שורד רינדור מחדש
+
 export function renderDriveSettings() {
   const el = document.getElementById("driveSettingsBody");
   if (!el) return;
+  const focused = document.activeElement && document.activeElement.id === "budgetUrlInput" ? document.activeElement : null;
+  const sel = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   const folderId = driveGetFolderId();
   const folderName = driveGetFolderName();
   const err = driveGetLastError();
@@ -867,13 +881,47 @@ export function renderDriveSettings() {
     <div class="toolbar-row" style="justify-content:space-between;align-items:center;margin-top:10px">
       <span style="font-size:13px">🛡️ גיליון מרשם קופות ופוליסות: ${driveGetPensionSheetId() ? esc(driveGetPensionSheetName() || "נבחר") : "עדיין לא נבחר"}</span>
       <button class="icon-edit-btn" id="pensionPickSheetBtn">${driveGetPensionSheetId() ? "החלפת גיליון" : "בחירת גיליון"}</button>
-    </div>` : ""}`;
+    </div>
+    <div class="toolbar-row" style="justify-content:space-between;align-items:center;margin-top:10px">
+      <span style="font-size:13px">📊 גיליון תקציב משפחתי: ${driveGetBudgetSheetId() ? esc(driveGetBudgetSheetName() || "נבחר") : "עדיין לא נבחר"}</span>
+      <button class="icon-edit-btn" id="budgetPickSheetBtn">${driveGetBudgetSheetId() ? "החלפת גיליון" : "בחירת גיליון"}</button>
+    </div>
+    <form class="bd-url-form" id="budgetUrlForm">
+      <label for="budgetUrlInput">כתובת הדשבורד המלא ${driveGetBudgetUrl() ? "(נשמרה)" : ""}</label>
+      <input type="text" id="budgetUrlInput" dir="ltr" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(budgetUrlDraft ?? driveGetBudgetUrl() ?? "")}">
+      <div class="bd-url-actions">
+        <button type="submit" class="icon-edit-btn">שמירה</button>
+        ${driveGetBudgetUrl() ? `<button type="button" class="icon-edit-btn" id="budgetUrlDelete">מחיקה</button>` : ""}
+      </div>
+      <div class="field-error" id="budgetUrlError" hidden></div>
+    </form>` : ""}`;
 
   document.getElementById("drivePickFolderBtn").addEventListener("click", () => drivePickFolder());
   const mkBtn = document.getElementById("marketPickSheetBtn");
   if (mkBtn) mkBtn.addEventListener("click", () => drivePickSheet());
   const pnBtn = document.getElementById("pensionPickSheetBtn");
   if (pnBtn) pnBtn.addEventListener("click", () => drivePickPensionSheet());
+  const bdBtn = document.getElementById("budgetPickSheetBtn");
+  if (bdBtn) bdBtn.addEventListener("click", () => drivePickBudgetSheet());
+  const urlForm = document.getElementById("budgetUrlForm");
+  if (!urlForm) return;
+  const input = document.getElementById("budgetUrlInput");
+  input.addEventListener("input", () => { budgetUrlDraft = input.value; });
+  urlForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const value = input.value.trim();
+    budgetUrlDraft = null;
+    if (await driveSetBudgetUrl(value)) showToast("כתובת הדשבורד נשמרה");
+    else {
+      budgetUrlDraft = value; // נשאר בשדה לתיקון
+      const err = document.getElementById("budgetUrlError");
+      err.textContent = "הכתובת לא נשמרה: צריך כתובת של Web App שמתחילה ב-https://script.google.com/macros/s/ ומסתיימת ב-/exec.";
+      err.hidden = false;
+    }
+  });
+  const del = document.getElementById("budgetUrlDelete");
+  if (del) del.addEventListener("click", async () => { budgetUrlDraft = null; await driveSetBudgetUrl(null); showToast("כתובת הדשבורד נמחקה"); });
+  if (sel) { input.focus(); input.setSelectionRange(sel[0], sel[1]); }
 }
 
 // ---- התראות Push (סבב 2, Family_OS_Notifications_Brief.md, מסלול ב') ----
