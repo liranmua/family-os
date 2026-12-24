@@ -32,11 +32,12 @@ messaging.onBackgroundMessage((payload) => {
   });
 });
 
-const CACHE = "family-os-v39";
+const CACHE = "family-os-v40";
 const SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
+  "./js/personal-list.js",
   "./css/styles.css",
   "./js/app.js",
   "./js/constants.js",

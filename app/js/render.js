@@ -8,6 +8,11 @@ import {
 } from "./constants.js";
 import { myName, taskRowHtml, doneTaskRowHtml, wireTaskRows, pruneTaskWaiting, resetTaskWaiting, setTaskRowRerender } from "./task-row.js";
 import { deviceLabel } from "./cloud.js";
+import { currentUser } from "./auth.js";
+import {
+  PERSONAL_STORE, PERSONAL_TAB_LABEL, NO_LABEL, isPersonal, personalDefaults, ownerOf,
+  linkHtml, formatPrice, formatAddedAt, labelSuggestions,
+} from "./personal-list.js";
 import { toast as showToast } from "./toast.js";
 import {
   openItemForm, openTaskDetail, openUpdateForm, openFinanceForm,
@@ -263,27 +268,50 @@ function itemStoreType(s) { return s.storeType || SHOP_STORE_TYPES[0]; }
 // בקניות (כאן) וגם ברשימת אריזה בפרויקט (forms.js). קטגוריה היא טקסט חופשי, לא
 // רשימה סגורה; פריטים בלי קטגוריה מקובצים תחת "ללא קטגוריה" בסוף, לא נעלמים.
 const NO_CATEGORY = "ללא קטגוריה";
-export function groupByCategory(items) {
+export function groupByCategory(items, emptyLabel = NO_CATEGORY) {
   const groups = new Map();
   items.forEach((it) => {
-    const key = (it.category || "").trim() || NO_CATEGORY;
+    const key = (it.category || "").trim() || emptyLabel;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(it);
   });
   const keys = [...groups.keys()];
-  const withCat = keys.filter((k) => k !== NO_CATEGORY).sort((a, b) => a.localeCompare(b, "he"));
-  const ordered = keys.includes(NO_CATEGORY) ? [...withCat, NO_CATEGORY] : withCat;
+  const withCat = keys.filter((k) => k !== emptyLabel).sort((a, b) => a.localeCompare(b, "he"));
+  const ordered = keys.includes(emptyLabel) ? [...withCat, emptyLabel] : withCat;
   return ordered.map((category) => ({ category, items: groups.get(category) }));
+}
+
+// "שלי / הכול" — סינון תצוגה בלבד, לא פרטיות: הנתונים נגישים לכל מי שיש לו גישה למשפחה ב-Firestore.
+let personalScope = "mine"; // "mine" | "all"
+function personalList() {
+  const me = myName() || PEOPLE[0].name;
+  return state.shopping.filter((s) => isPersonal(s) && (personalScope === "all" || ownerOf(s) === me));
+}
+
+function renderOwnerFilter() {
+  const el = document.getElementById("shopOwnerFilter");
+  if (!el) return;
+  el.hidden = activeStoreType !== PERSONAL_STORE || activeShopView !== "list";
+  if (el.hidden) { el.innerHTML = ""; return; }
+  el.innerHTML = `
+    <div class="store-tabs">
+      <button class="store-tab ${personalScope === "mine" ? "active" : ""}" data-pl-scope="mine">שלי</button>
+      <button class="store-tab ${personalScope === "all" ? "active" : ""}" data-pl-scope="all">הכול</button>
+    </div>
+    <p class="pl-scope-note">סינון תצוגה בלבד, לא פרטיות: מי שיש לו גישה לנתוני המשפחה רואה הכול.</p>`;
+  el.querySelectorAll("[data-pl-scope]").forEach((btn) =>
+    btn.addEventListener("click", () => { personalScope = btn.dataset.plScope; renderShopping(); })
+  );
 }
 
 function renderStoreTabs() {
   const tabsEl = document.getElementById("storeTabs");
   if (!tabsEl) return;
-  tabsEl.innerHTML = SHOP_STORE_TYPES.map((st) => {
-    const count = state.shopping.filter((s) => itemStoreType(s) === st).length;
+  tabsEl.innerHTML = [...SHOP_STORE_TYPES, PERSONAL_STORE].map((st) => {
+    const count = st === PERSONAL_STORE ? personalList().length : state.shopping.filter((s) => itemStoreType(s) === st).length;
     return `
       <button class="store-tab ${st === activeStoreType ? "active" : ""}" data-store-tab="${esc(st)}">
-        ${esc(st)}${count ? `<span class="store-tab-count">${count}</span>` : ""}
+        ${esc(st === PERSONAL_STORE ? PERSONAL_TAB_LABEL : st)}${count ? `<span class="store-tab-count">${count}</span>` : ""}
       </button>`;
   }).join("");
   tabsEl.querySelectorAll("[data-store-tab]").forEach((btn) =>
@@ -301,7 +329,7 @@ function renderShopViewTabs() {
   if (!el) return;
   el.innerHTML = `
     <button class="store-tab ${activeShopView === "list" ? "active" : ""}" data-shop-view="list">🛒 רשימה</button>
-    <button class="store-tab ${activeShopView === "inventory" ? "active" : ""}" data-shop-view="inventory">📦 מלאי</button>`;
+    <button class="store-tab ${activeShopView === "inventory" ? "active" : ""}" data-shop-view="inventory">${activeStoreType === PERSONAL_STORE ? "✓ נקנו" : "📦 מלאי"}</button>`;
   el.querySelectorAll("[data-shop-view]").forEach((btn) =>
     btn.addEventListener("click", () => { activeShopView = btn.dataset.shopView; renderShopping(); })
   );
@@ -341,6 +369,7 @@ export function resetShopCategoryState() {
   activeShopView = "list"; // חזרה ל"רשימה" בכל כניסה מחדש למסך, כמו הקטגוריות
   shopInventoryQuery = "";
   openInvCategories = new Set();
+  personalScope = "mine";
   renderShopping(); // המסך כבר עמד ברקע (hidden) — חייבים לרנדר מחדש כדי שהאיפוס ייראה בפועל
 }
 
@@ -378,6 +407,33 @@ function shopRowHtml(s) {
         </tr>`;
 }
 
+// שורת פריט אישי: בלי כמות/סטטוס; מחיר, תאריך והערות מאחורי "⋯". אותם data-attributes, אותו חיווט.
+function personalRowHtml(s) {
+  const isOpen = openShopDetails.has(s.id);
+  const sub = [linkHtml(s.link), personalScope === "all" ? esc(ownerOf(s)) : ""].filter(Boolean).join(" · ");
+  return `
+        <tr class="row-click" data-shop-id="${esc(s.id)}" tabindex="0">
+          <td class="pl-name-cell">${esc(s.name)}${sub ? `<div class="pl-sub">${sub}</div>` : ""}</td>
+          <td class="pl-actions-td"><div class="shop-actions-cell">
+            <button type="button" class="icon-edit-btn shop-detail-toggle ${isOpen ? "open" : ""}" data-toggle-shop-detail="${esc(s.id)}" aria-label="פרטים נוספים">⋯</button>
+            <button type="button" class="btn-bought" data-buy-shop="${esc(s.id)}">✓ קניתי</button>
+          </div></td>
+        </tr>
+        <tr class="shop-detail-row ${isOpen ? "open" : ""}" data-shop-detail-for="${esc(s.id)}">
+          <td colspan="2">
+            <div class="shop-detail-grid">
+              <label class="shop-detail-field">
+                <span>תווית</span>
+                <input type="text" class="inline-cat-input" list="shopCategoryDatalist" data-cat-shop="${esc(s.id)}" value="${esc(s.category || "")}" placeholder="תווית">
+              </label>
+              <div class="shop-detail-field"><span>מחיר</span><span>${esc(formatPrice(s))}</span></div>
+              <div class="shop-detail-field"><span>נוסף בתאריך</span><span>${formatAddedAt(s.addedAt)}</span></div>
+              <div class="shop-detail-field"><span>הערות</span><span>${esc(s.notes || "—")}</span></div>
+            </div>
+          </td>
+        </tr>`;
+}
+
 // ---- "מלאי כללי" (Family_OS_Shopping_Inventory_Brief.md) — קטלוג לתוספת מהירה,
 // נפרד לכל סוג חנות, ממוין א'-ב' (SORTERS.inventory ב-state.js). ----
 function invRowHtml(inv) {
@@ -386,6 +442,7 @@ function invRowHtml(inv) {
           <div style="flex:1">
             <div class="stx-name">${esc(inv.name)}</div>
             ${inv.category ? `<div class="stx-note">${esc(inv.category)}</div>` : ""}
+            ${isPersonal(inv) && inv.link ? `<div class="pl-sub">${linkHtml(inv.link)}</div>` : ""}
           </div>
           <button type="button" class="btn-primary" data-inv-add="${esc(inv.id)}">+ הוסף לרשימה</button>
           <button class="icon-edit-btn" data-inv-del="${esc(inv.id)}" aria-label="מחיקה מהקטלוג">🗑</button>
@@ -413,17 +470,20 @@ function renderShopInventory() {
   const q = shopInventoryQuery.trim().toLowerCase();
   const filtered = q ? all.filter((i) => i.name.toLowerCase().includes(q)) : all;
 
+  const personal = activeStoreType === PERSONAL_STORE;
   const searchHtml = `<div class="shop-inv-search-wrap">
-    <input type="text" id="shopInvSearch" class="shop-inv-search" placeholder="🔎 חיפוש במלאי…" value="${esc(shopInventoryQuery)}">
+    <input type="text" id="shopInvSearch" class="shop-inv-search" placeholder="${personal ? "🔎 חיפוש בנקנו…" : "🔎 חיפוש במלאי…"}" value="${esc(shopInventoryQuery)}">
   </div>`;
 
   let resultsHtml;
   if (!all.length) {
-    resultsHtml = `<div class="log-empty">אין עדיין פריטים במלאי הכללי של "${esc(activeStoreType)}" — פריטים ש"קניתם" יגיעו לכאן אוטומטית</div>`;
+    resultsHtml = personal
+      ? `<div class="log-empty">אין עדיין פריטים ב"נקנו" — פריטים שסומנו "קניתי" יגיעו לכאן</div>`
+      : `<div class="log-empty">אין עדיין פריטים במלאי הכללי של "${esc(activeStoreType)}" — פריטים ש"קניתם" יגיעו לכאן אוטומטית</div>`;
   } else if (q && !filtered.length) {
     resultsHtml = `<div class="log-empty">אין התאמות ל"${esc(shopInventoryQuery)}"</div>`;
   } else {
-    resultsHtml = groupByCategory(filtered)
+    resultsHtml = groupByCategory(filtered, personal ? NO_LABEL : undefined)
       .map(({ category, items }) => {
         const isOpen = q ? true : openInvCategories.has(category);
         return `
@@ -459,7 +519,10 @@ function renderShopInventory() {
     btn.addEventListener("click", async () => {
       const inv = state.inventory.find((i) => i.id === btn.dataset.invAdd);
       if (!inv) return;
-      await upsert("shopping", { name: inv.name, storeType: inv.storeType, category: inv.category || null, qty: "1", status: "חסר", addedBy: deviceLabel() });
+      await upsert("shopping", {
+        ...(isPersonal(inv) ? { ...personalDefaults(currentUser() && currentUser().email), link: inv.link || null, price: null, notes: null } : {}),
+        name: inv.name, storeType: inv.storeType, category: inv.category || null, qty: "1", status: "חסר", addedBy: deviceLabel(),
+      });
       showToast(`נוסף לרשימה: ${inv.name}`);
     })
   );
@@ -479,6 +542,7 @@ function renderShopInventory() {
 export function renderShopping() {
   renderStoreTabs();
   renderShopViewTabs();
+  renderOwnerFilter();
   const listSection = document.getElementById("shopListSection");
   const invSection = document.getElementById("shopInventorySection");
   if (listSection) listSection.hidden = activeShopView !== "list";
@@ -486,28 +550,35 @@ export function renderShopping() {
 
   if (activeShopView === "inventory") { renderShopInventory(); return; }
 
-  const list = state.shopping.filter((s) => itemStoreType(s) === activeStoreType);
-  renderShopSubtotal(list);
+  const personal = activeStoreType === PERSONAL_STORE;
+  const list = personal ? personalList() : state.shopping.filter((s) => itemStoreType(s) === activeStoreType);
+  renderShopSubtotal(personal ? [] : list); // הרשימה האישית לא מסוכמת
+  const cols = personal ? 2 : 4;
+  const emptyText = personal
+    ? (personalScope === "mine" ? "אין פריטים שלך ברשימה האישית" : "הרשימה האישית ריקה")
+    : `הרשימה "${esc(activeStoreType)}" ריקה — הוסיפו פריט עם הכפתור למעלה`;
   const rows = list.length
-    ? groupByCategory(list)
+    ? groupByCategory(list, personal ? NO_LABEL : undefined)
         .map(({ category, items }) => {
           const isOpen = openShopCategories.has(category);
           const header = `
         <tr class="cat-header-row ${isOpen ? "open" : ""}" data-cat-toggle="${esc(category)}" tabindex="0">
-          <td colspan="4"><span class="cat-arrow">▸</span> <span class="cat-name">${esc(category)}</span> <span class="cat-count">${items.length}</span></td>
+          <td colspan="${cols}"><span class="cat-arrow">▸</span> <span class="cat-name">${esc(category)}</span> <span class="cat-count">${items.length}</span></td>
         </tr>`;
-          return header + (isOpen ? items.map(shopRowHtml).join("") : "");
+          return header + (isOpen ? items.map(personal ? personalRowHtml : shopRowHtml).join("") : "");
         })
         .join("")
-    : `<tr class="empty-row"><td colspan="4">הרשימה "${esc(activeStoreType)}" ריקה — הוסיפו פריט עם הכפתור למעלה</td></tr>`;
+    : `<tr class="empty-row"><td colspan="${cols}">${emptyText}</td></tr>`;
 
   document.getElementById("shopTable").innerHTML = `
-    <thead><tr><th>פריט</th><th>כמות</th><th>סטטוס</th><th></th></tr></thead>
+    <thead><tr>${personal ? "<th>פריט</th><th></th>" : "<th>פריט</th><th>כמות</th><th>סטטוס</th><th></th>"}</tr></thead>
     <tbody>${rows}</tbody>`;
 
   const dl = document.getElementById("shopCategoryDatalist");
   if (dl) {
-    const cats = [...new Set(state.shopping.map((s) => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
+    const cats = personal
+      ? labelSuggestions(state.shopping, state.inventory)
+      : [...new Set(state.shopping.filter((s) => !isPersonal(s)).map((s) => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
     dl.innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join("");
   }
 
@@ -523,8 +594,8 @@ export function renderShopping() {
   });
   document.querySelectorAll("#shopTable tr.row-click").forEach((row) => {
     const open = () => openItemForm("shopping", row.dataset.shopId);
-    row.addEventListener("click", (e) => { if (e.target.closest("input,select,textarea,button")) return; open(); });
-    row.addEventListener("keydown", (e) => { if (e.target.closest("input,select,textarea,button")) return; if (e.key === "Enter") open(); });
+    row.addEventListener("click", (e) => { if (e.target.closest("input,select,textarea,button,a")) return; open(); });
+    row.addEventListener("keydown", (e) => { if (e.target.closest("input,select,textarea,button,a")) return; if (e.key === "Enter") open(); });
   });
   document.querySelectorAll("#shopTable input[data-cat-shop]").forEach((inp) => {
     inp.addEventListener("change", async () => {

@@ -4,6 +4,7 @@
 // היעד אם אין שעה), פריט קניות שנוסף ע"י מכשיר אחר. סבב 2 (Push אמיתי דרך FCM) נפרד ובא אח"כ.
 
 import { state, getMeta, setMeta } from "./state.js";
+import { isPersonal } from "./personal-list.js";
 import { deviceLabel } from "./cloud.js";
 import { formatDateDisplay, todayStr, isTaskSnoozed } from "./constants.js";
 
@@ -88,11 +89,11 @@ function checkTasks() {
 function checkShopping() {
   if (seenShoppingIds === null) {
     // בעליה ראשונה: "רואים" את מה שכבר קיים בלי להתריע עליו רטרואקטיבית.
-    seenShoppingIds = new Set(state.shopping.map((s) => s.id));
+    seenShoppingIds = new Set(state.shopping.filter((s) => !isPersonal(s)).map((s) => s.id));
     return;
   }
   const me = deviceLabel();
-  state.shopping.forEach((s) => {
+  state.shopping.filter((s) => !isPersonal(s)).forEach((s) => { // הרשימה האישית לא מתריעה
     if (seenShoppingIds.has(s.id)) return;
     seenShoppingIds.add(s.id);
     if (s.addedBy && s.addedBy !== me) {

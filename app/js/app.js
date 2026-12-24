@@ -6,6 +6,7 @@ import {
   renderAll, renderTasks, setCategoryFilter, getCategoryFilter, setTaskSearchQuery, setRoutineToggleHandler,
   getActiveStoreType, resetShopCategoryState, resetTaskGroupState, resetFinanceView,
 } from "./render.js";
+import { isPersonal } from "./personal-list.js";
 import { openItemForm, bulkAddShoppingItems, migrateLegacyInStockShoppingItems } from "./forms.js";
 import { wireHome, onHomeEnter } from "./home.js";
 import { initNotifications, setToastHandler, checkAll as checkNotifications } from "./notifications.js";
@@ -58,7 +59,7 @@ function updateSyncLine() {
   if (!el) return;
   if (accessDenied) { el.textContent = "אין גישה — הנתונים לא מסתנכרנים"; return; }
   if (!state.sync.ready) { el.textContent = "טוען מהענן…"; return; }
-  const n = state.tasks.length + state.routines.length + state.projects.length + state.shopping.length;
+  const n = state.tasks.length + state.routines.length + state.projects.length + state.shopping.filter((s) => !isPersonal(s)).length;
   if (state.sync.pending) el.textContent = `${n} פריטים · שומר…`;
   else if (state.sync.fromCache) el.textContent = `${n} פריטים · מקומי (אין רשת) — יסתנכרן כשתחזור`;
   else el.textContent = `${n} פריטים · מסונכרן בין המכשירים ✓`;

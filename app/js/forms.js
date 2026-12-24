@@ -10,6 +10,10 @@ import {
   TYPE_META, PRIORITY_OPTIONS, FREQUENCY_OPTIONS, SHOP_STATUS_OPTIONS, SHOP_STORE_TYPES,
   DAY_NAMES, optionList, formatDateDisplay, nextId, todayStr, esc, escAttr, splitBulkText, validityLabel,
 } from "./constants.js";
+import {
+  PERSONAL_STORE, CURRENCIES, LINK_ERROR, isPersonal, personalDefaults, ownerOf, ownerForEmail,
+  safeLink, parsePrice, labelSuggestions,
+} from "./personal-list.js";
 import { renderAll, projectProgress, subtaskProgress, getActiveStoreType, groupByCategory } from "./render.js";
 import { showScreen } from "./nav.js";
 import {
@@ -53,9 +57,12 @@ function wireBulkAddToggle(ids, onSave) {
 
 // יוצר פריט קניות נפרד לכל שם, בברירות המחדל של הוספה בודדת רגילה (כמות=1,
 // בלי הערות/מחיר, סטטוס "חסר"). linkedProjectId מתויג אוטומטית אם ניתן.
+const newPersonalFields = () => personalDefaults(currentUser() && currentUser().email);
+
 export async function bulkAddShoppingItems(names, storeType, linkedProjectId = null) {
   for (const name of names) {
     await upsert("shopping", {
+      ...(storeType === PERSONAL_STORE ? newPersonalFields() : {}),
       name, storeType, category: null, qty: "1", price: null, notes: null, status: "חסר",
       linkedProjectId: linkedProjectId || null,
       addedBy: deviceLabel(),
@@ -99,7 +106,7 @@ export async function bulkAddPackingItems(projectId, names) {
 }
 
 // ---- "מלאי כללי" (Family_OS_Shopping_Inventory_Brief.md) ----
-// "✓ קניתי" מוחק את הפריט מהרשימה הפעילה (לא רק משנה סטטוס) ומעביר אותו לקטלוג
+// מחזירה פעולת ביטול לשינוי בקטלוג (או null). "✓ קניתי" מוחק את הפריט מהרשימה הפעילה (לא רק משנה סטטוס) ומעביר אותו לקטלוג
 // לתוספת מהירה, נפרד לכל סוג חנות — דה-דופ לפי שם (בלי הבדל רישיות/רווחים).
 const normName = (s) => String(s || "").trim().toLowerCase();
 
@@ -107,22 +114,32 @@ async function addToInventoryAndDeleteShoppingItem(item) {
   const dup = state.inventory.find(
     (x) => (x.storeType || "") === (item.storeType || "") && normName(x.name) === normName(item.name)
   );
-  let createdId = null;
+  let undoCatalog = null;
   if (!dup) {
-    const inv = await upsert("inventoryItem", { name: item.name, category: item.category || null, storeType: item.storeType });
-    createdId = inv.id;
+    const inv = await upsert("inventoryItem", {
+      name: item.name, category: item.category || null, storeType: item.storeType,
+      ...(isPersonal(item) ? { link: item.link || null } : {}),
+    });
+    undoCatalog = () => remove("inventoryItem", inv.id);
+  } else if (isPersonal(item)) {
+    // ברשימה האישית הרשומה הקיימת מתעדכנת בתווית/בקישור החדשים (לא נמחקים ערכים קיימים).
+    const next = { ...dup, category: item.category || dup.category || null, link: item.link || dup.link || null };
+    if (next.category !== dup.category || next.link !== dup.link) {
+      await upsert("inventoryItem", next);
+      undoCatalog = () => upsert("inventoryItem", dup);
+    }
   }
   await remove("shopping", item.id);
-  return createdId;
+  return undoCatalog;
 }
 
 // הפעולה שמופעלת מכפתור "✓ קניתי" בפועל — עם toast "בטל" (רשת ביטחון, כי זו
 // עכשיו מחיקה אמיתית מהרשימה הפעילה, לא סימון-סטטוס הפיך כמו קודם).
 export async function markShoppingItemBought(item) {
-  const createdId = await addToInventoryAndDeleteShoppingItem(item);
+  const undoCatalog = await addToInventoryAndDeleteShoppingItem(item);
   showUndoToast(`✓ נקנה: ${item.name}`, async () => {
     await upsert("shopping", item); // משחזר את הפריט המקורי (אותו id ושדות)
-    if (createdId) await remove("inventoryItem", createdId); // רק אם זו רשומת קטלוג חדשה שנוצרה כרגע — לא רשומה שכבר הייתה קיימת
+    if (undoCatalog) await undoCatalog(); // מוחק רשומה שנוצרה כרגע / משחזר רשומה שעודכנה
   });
 }
 
@@ -130,7 +147,7 @@ export async function markShoppingItemBought(item) {
 // מהסטטוס הישן שבוטל עוברים לקטלוג באופן שקט, בלי toast "בטל" (זו לא פעולת
 // משתמש בודדת) — נקראת פעם אחת אחרי הטעינה הראשונה, ר' app.js.
 export async function migrateLegacyInStockShoppingItems() {
-  const legacy = state.shopping.filter((s) => s.status === "במלאי");
+  const legacy = state.shopping.filter((s) => s.status === "במלאי" && !isPersonal(s));
   for (const s of legacy) await addToInventoryAndDeleteShoppingItem(s);
 }
 
@@ -524,7 +541,7 @@ function renderProjectDetailBody() {
   if (!p) return;
   const prog = projectProgress(p);
   const linkedTasks = state.tasks.filter((t) => t.projectId === p.id);
-  const linkedShopping = state.shopping.filter((s) => s.linkedProjectId === p.id);
+  const linkedShopping = state.shopping.filter((s) => s.linkedProjectId === p.id && !isPersonal(s));
   const packingItems = p.packingItems || [];
   // "ארוז" מקפל פריט לקבוצה משותפת אחת בתחתית הרשימה, לא מוחק/מסתיר אותו
   // (Family_OS_Lists_UX_Brief.md, סעיף 4) — פיצול לפני הקיבוץ-לפי-קטגוריה כדי
@@ -1041,15 +1058,33 @@ function projectFormBody(p) {
 // רשימה סגורה (Family_OS_Category_View_Brief.md). קניות ואריזה נשארות נפרדות
 // (הצעות של סוג אחד לא "מזהמות" את השני).
 function shoppingCategoryOptions() {
-  return [...new Set(state.shopping.map((s) => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
+  return [...new Set(state.shopping.filter((s) => !isPersonal(s)).map((s) => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
 }
 function packingCategoryOptions() {
   const all = state.projects.flatMap((p) => (p.packingItems || []).map((it) => it.category));
   return [...new Set(all.filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
 }
 
+// פריט אישי: בלי כמות/סטטוס/פרויקט/בורר רשימה (הערכים נשמרים מאחורי הקלעים).
+function personalFormBody(s) {
+  const owner = s.id ? ownerOf(s) : ownerForEmail(currentUser() && currentUser().email);
+  return `
+    <div class="form-field"><label for="f-name">שם הפריט <span class="req-hint">*</span></label><input type="text" id="f-name" required value="${escAttr(s.name || "")}"></div>
+    <input type="hidden" id="f-storeType" value="${PERSONAL_STORE}">
+    <div class="form-grid">
+      <div class="form-field"><label for="f-category">תווית (לא חובה)</label><input type="text" id="f-category" list="shopCategoryDatalistModal" value="${escAttr(s.category || "")}" placeholder="תווית"></div>
+      <div class="form-field"><label for="f-owner">מוביל</label><select id="f-owner">${optionList(ASSIGNABLE_NAMES, owner)}</select></div>
+      <div class="form-field"><label for="f-price">מחיר (לא חובה)</label><div class="pl-price-row"><input type="number" id="f-price" step="any" min="0" value="${s.price != null ? escAttr(s.price) : ""}"><select id="f-currency" aria-label="מטבע">${optionList(CURRENCIES, s.currency || CURRENCIES[0])}</select></div></div>
+    </div>
+    <datalist id="shopCategoryDatalistModal">${labelSuggestions(state.shopping, state.inventory).map((c) => `<option value="${escAttr(c)}">`).join("")}</datalist>
+    <div class="form-field"><label for="f-link">קישור (לא חובה)</label><input type="text" id="f-link" inputmode="url" dir="ltr" autocomplete="off" value="${escAttr(s.link || "")}" placeholder="https://…"></div>
+    <div class="form-field"><label for="f-notes">הערות (לא חובה)</label><input type="text" id="f-notes" value="${escAttr(s.notes || "")}"></div>`;
+}
+
 function shoppingFormBody(s) {
-  const storeType = s.storeType || getActiveStoreType();
+  // פריט קיים בלי storeType שייך ל"סופר" — לא לטאב שפתוח כרגע.
+  const storeType = s.storeType || (s.id ? SHOP_STORE_TYPES[0] : getActiveStoreType());
+  if (storeType === PERSONAL_STORE) return personalFormBody(s);
   return `
     <div class="form-field"><label for="f-name">שם הפריט <span class="req-hint">*</span></label><input type="text" id="f-name" required value="${escAttr(s.name || "")}"></div>
     <div class="form-grid">
@@ -1279,6 +1314,30 @@ async function saveFromForm(kind, existing) {
       notes: trimVal("f-notes") || null,
     };
     await upsert("project", obj);
+  } else if (kind === "shopping" && val("f-storeType") === PERSONAL_STORE) {
+    const fail = (msg) => {
+      const err = document.getElementById("formError");
+      err.textContent = msg;
+      err.hidden = false;
+      return false;
+    };
+    const rawLink = trimVal("f-link");
+    const link = safeLink(rawLink);
+    if (rawLink && !link) return fail(LINK_ERROR);
+    const parsed = document.getElementById("f-price").validity.badInput ? null : parsePrice(val("f-price"));
+    if (!parsed) return fail("המחיר צריך להיות מספר, 0 ומעלה.");
+    const obj = {
+      ...(existing || { ...newPersonalFields(), qty: "1", status: "חסר", linkedProjectId: null, addedBy: deviceLabel() }),
+      name,
+      storeType: PERSONAL_STORE,
+      category: trimVal("f-category") || null,
+      price: parsed.price,
+      currency: val("f-currency"),
+      owner: val("f-owner"),
+      link,
+      notes: trimVal("f-notes") || null,
+    };
+    await upsert("shopping", obj);
   } else if (kind === "shopping") {
     const priceVal = val("f-price");
     const obj = {

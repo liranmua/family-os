@@ -126,13 +126,15 @@ async function sendDaily(tokenDocs, items) {
 }
 
 async function main() {
-  const [weeklyBlocks, tasks, shopping, tokenDocs, stateSnap] = await Promise.all([
+  const [weeklyBlocks, tasks, allShopping, tokenDocs, stateSnap] = await Promise.all([
     loadCollection("weeklyBlocks"),
     loadCollection("tasks"),
     loadCollection("shopping"),
     loadCollection("pushTokens"),
     famRef.collection("meta").doc("pushState").get(),
   ]);
+  // "קניות אישיות" (storeType "personal") לא נכנסת להתראות, לתקציר היומי ולתמונת המצב.
+  const shopping = allShopping.filter((s) => s.storeType !== "personal");
 
   const prev = stateSnap.exists ? stateSnap.data() : {};
   const firedKeys = new Set(prev.firedKeys || []);
