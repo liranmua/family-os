@@ -128,9 +128,9 @@ function validDate(y, m, d) {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? { y, m, d } : null;
 }
 
-// טקסט מוצג (FORMATTED_STRING) -> {y,m,d}. "/" לפי לוקאל הגיליון (en_US = חודש/יום); נקודה/מקף = יום.חודש. חלק > 12 מכריע.
+// תא תאריך מגיע כמספר סריאלי (SERIAL_NUMBER) — בלי תלות בעיצוב העמודה או בלוקאל. גיבוי לתא שהוזן כטקסט: "/" לפי לוקאל הגיליון (en_US = חודש/יום); נקודה/מקף = יום.חודש. חלק > 12 מכריע.
 export function parseSheetDate(v, locale = "") {
-  if (typeof v === "number" && Number.isFinite(v)) { // מספר סריאלי (תא בלי עיצוב תאריך)
+  if (typeof v === "number" && Number.isFinite(v)) { // מספר סריאלי = תא תאריך
     const dt = new Date(Math.round((v - 25569) * 86400000));
     return validDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
   }
@@ -145,6 +145,9 @@ export function parseSheetDate(v, locale = "") {
   return monthFirst ? validDate(y, a, b) : validDate(y, b, a);
 }
 
+// לתצוגה: dd/mm/yyyy מהתאריך המפוענח, לא מהערך הגולמי (שיכול להיות מספר סריאלי).
+const formatDate = (dt) => (dt ? `${String(dt.d).padStart(2, "0")}/${String(dt.m).padStart(2, "0")}/${dt.y}` : "");
+
 const EXTRA_COLS = ["תאריך", "סוג", "תווית", "סכום", "הערה"];
 
 // שורה ראשונה בטווח (שורה 4 בגיליון) = כותרות. null = חסרה לשונית/כותרת.
@@ -157,10 +160,10 @@ export function parseExtraTab(vr, locale = "") {
   const text = (r, i) => String(r[i] ?? "").trim();
   return vr.values.slice(1)
     .filter((r) => r.some((c) => c !== "" && c != null))
-    .map((r) => ({
-      date: parseSheetDate(r[iDate], locale), dateText: text(r, iDate), type: text(r, iType), label: text(r, iLabel),
-      amount: num(r[iAmount]), note: text(r, iNote),
-    }));
+    .map((r) => {
+      const date = parseSheetDate(r[iDate], locale);
+      return { date, dateText: formatDate(date), type: text(r, iType), label: text(r, iLabel), amount: num(r[iAmount]), note: text(r, iNote) };
+    });
 }
 
 export const extraForMonth = (rows, year, month) =>

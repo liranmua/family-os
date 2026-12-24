@@ -73,7 +73,7 @@ async function fetchBudget(token, gen, retried = false) {
     const ranges = [rangeFor(year, YEAR_RANGE), ...(hasExtra ? [rangeFor(EXTRA_TAB, EXTRA_RANGE)] : [])];
     const res = await call(
       `${API}/${id}/values:batchGet?${ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join("&")}` +
-      `&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`,
+      `&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`,
       token
     );
     if (gen !== generation) return;
@@ -204,7 +204,7 @@ function extraSection(extra, year, m) {
   if (!rows.length) return section(title, `<div class="log-empty" style="margin:0">אין תנועות נוספות בחודש הזה.</div>`);
   const list = rows.map((r) => `<div class="bd-row">
       <div class="bd-row-main"><span>${esc(r.label || r.type || dash)}</span>
-        <div class="mk-sub">${esc([`${r.date.d}/${r.date.m}`, r.type, r.note].filter(Boolean).join(" · "))}</div></div>
+        <div class="mk-sub">${esc([r.dateText, r.type, r.note].filter(Boolean).join(" · "))}</div></div>
       <span class="bd-amount mk-strong">${ils(r.amount)}</span>
     </div>`).join("");
   const sums = summarizeByLabel(rows).map((g) => `<div class="bd-row">

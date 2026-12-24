@@ -178,3 +178,14 @@ test("כתובת הדשבורד: רק /exec של Apps Script", () => {
   ];
   bad.forEach((u) => assert.equal(B.isDashboardUrl(u), false, String(u)));
 });
+
+test("תא תאריך כמספר סריאלי: לא תלוי בלוקאל; טקסט נשאר גיבוי לפי לוקאל", () => {
+  const serial = Date.UTC(2026, 11, 1) / 86400000 + 25569; // 1 בדצמבר 2026
+  const vr = { values: [["תאריך", "סוג", "תווית", "סכום", "הערה"], [serial, "הוצאה", "בדוי א", 10, ""], ["01/12/2026", "הוצאה", "בדוי ב", 20, ""]] };
+  const rows = B.parseExtraTab(vr, "en_US");
+  assert.deepEqual(rows[0].date, { y: 2026, m: 12, d: 1 });
+  assert.equal(rows[0].dateText, "01/12/2026");
+  assert.deepEqual(B.extraForMonth(rows, "2026", 11).map((r) => r.label), ["בדוי א"]);
+  assert.deepEqual(rows[1].date, { y: 2026, m: 1, d: 12 }, "טקסט ב-en_US: חודש/יום כמו קודם");
+  assert.equal(rows[1].dateText, "12/01/2026");
+});
