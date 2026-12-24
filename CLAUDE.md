@@ -345,7 +345,7 @@ Google Tasks/Reminders כבר עובד טוב לתזכורות יומיומיו�
 
 ## מקור האמת הנוכחי
 
-- **Google Sheet**: `Family_OS_Database` (id `1wwSgP69bFSWor_RcAbFaB8E4AXskDliiZjvwEBeRiOU` — **הקובץ האמיתי, native Google Sheets**. ⚠️ יש עוד קובץ עם שם זהה ו-id `1xR66OydmyyeN5dc5DIbk4P4SezEJbU9t` — זה נשאר קובץ Excel/xlsx לא-מומר; ה-Sheets API דוחה אותו עם `400 FAILED_PRECONDITION — document must not be an Office file`. לא להשתמש בו.) — טאבים (שם וגם sheetId המספרי/gid, נחוץ לקריאות API ישירות): Cover=1983854010, Categories=1877393946, **Tasks=679321151**, Shopping_List=1906341286, Finance_Summary=1115151585, Knowledge_Hub=175035966, Projects=2018629634, People=1325594355, SubTasks=687045074, Updates_Log=90561342, Routines=1499652905, RoutineCompletions=1673007222
+- **Google Sheet**: `Family_OS_Database` (ה-native Google Sheets; יש גם עותק Excel ישן בשם זהה, לא להשתמש בו. המזהים לא נשמרים בריפו הציבורי) — טאבים (שם וגם sheetId המספרי/gid, נחוץ לקריאות API ישירות): Cover=1983854010, Categories=1877393946, **Tasks=679321151**, Shopping_List=1906341286, Finance_Summary=1115151585, Knowledge_Hub=175035966, Projects=2018629634, People=1325594355, SubTasks=687045074, Updates_Log=90561342, Routines=1499652905, RoutineCompletions=1673007222
 - מבנה נתונים מלא (ERD + כל הטבלאות/שדות/החלטות) מתועד במסמך חי:
   **https://claude.ai/code/artifact/25a6b84c-6c11-4dce-99c8-651a5b161370**
   (לקרוא את זה קודם — יש שם גם היסטוריית החלטות מלאה מכל הסבבים)

@@ -15,3 +15,7 @@ scratch/
 .firebase/
 firebase-debug.log
 firestore-debug.log
+
+# קבצים אישיים — נשארים מקומית בלבד (הריפו ציבורי)
+Family_OS_Database.xlsx
+בניית אפליקציית ניהול משק בית משפחתי - Google Gemini.pdf
