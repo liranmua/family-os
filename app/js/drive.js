@@ -16,7 +16,7 @@
 
 import { getMeta, setMeta } from "./state.js";
 import { GOOGLE_OAUTH_CLIENT_ID } from "./constants.js";
-import { isDashboardUrl } from "./budget-parse.js";
+import { isDashboardUrl } from "./finance-model.js";
 
 const CLIENT_ID = GOOGLE_OAUTH_CLIENT_ID;
 // מספר פרויקט הענן (קידומת ה-OAuth Client ID). חובה ב-Picker כדי שה-scope drive.file
@@ -49,7 +49,7 @@ let pensionSheetName = null;
 let budgetSheetId = null;
 let budgetSheetName = null;
 let budgetDashboardUrl = null;
-let tokenCb = null;   // מי מחכה לטוקן (market.js / pension.js / budget.js)
+let tokenCb = null;   // מי מחכה לטוקן (market.js / pension.js / finance.js)
 let tokenFail = null; // ומה לעשות אם לא התקבל
 
 export function isConnected() { return hasGranted; }

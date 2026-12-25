@@ -27,7 +27,7 @@ import { getMarketSheetId as driveGetMarketSheetId, getMarketSheetName as driveG
 import { getFolderId as driveGetFolderId, getFolderName as driveGetFolderName, getLastError as driveGetLastError, pickFolder as drivePickFolder } from "./drive.js";
 import { canSeeMarket, renderMarket, refreshMarket, clearMarketData, setMarketRerender } from "./market.js";
 import { canSeePension, renderPension, refreshPension, clearPensionData, setPensionRerender } from "./pension.js";
-import { canSeeBudget, renderBudget, refreshBudget, clearBudgetData, setBudgetRerender } from "./budget.js";
+import { canSeeBudget, renderBudget, refreshBudget, clearBudgetData, setBudgetRerender } from "./finance.js";
 import { getBudgetSheetId as driveGetBudgetSheetId, getBudgetSheetName as driveGetBudgetSheetName, pickBudgetSheet as drivePickBudgetSheet, getBudgetDashboardUrl as driveGetBudgetUrl, setBudgetDashboardUrl as driveSetBudgetUrl } from "./drive.js";
 import { getPensionSheetId as driveGetPensionSheetId, getPensionSheetName as driveGetPensionSheetName, pickPensionSheet as drivePickPensionSheet } from "./drive.js";
 import { isPushSupported, isPushGranted, getPushError as pushGetError, enablePush } from "./push.js";
