@@ -5,7 +5,8 @@
   "description": "סקריפט מתוזמן (GitHub Actions) ששולח Push אמיתי דרך FCM — לא חלק מהאפליקציה עצמה (app/ נשארת ללא תלויות).",
   "scripts": {
     "send-push": "node scripts/send-push.mjs",
-    "test": "node --test scripts/*.test.mjs"
+    "test": "node --test scripts/*.test.mjs",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-family-os \"node --test rules-tests/firestore.rules.test.mjs\""
   },
   "dependencies": {
     "firebase-admin": "^12.6.0",

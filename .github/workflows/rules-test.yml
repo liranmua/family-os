@@ -1,0 +1,27 @@
+name: Firestore rules tests
+
+# אמולטור Firestore בלבד (פרויקט demo-) — בלי סודות ובלי גישה לפרויקט האמיתי. לא פורס כלום.
+on:
+  push:
+    paths:
+      - "firestore.rules"
+      - "rules-tests/**"
+      - ".github/workflows/rules-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx -y firebase-tools@15.29.0 emulators:exec --only firestore --project demo-family-os "node --test rules-tests/firestore.rules.test.mjs"

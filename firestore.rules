@@ -1,21 +1,29 @@
 rules_version = '2';
 
 // Family OS — רק החשבון של לירן (Google Sign-In) קורא וכותב.
-// session אנונימי (ברירת המחדל באפליקציה עד שמתחברים) כבר לא מספיק. התחברות אימייל+סיסמה כבויה בפרויקט,
-// כך שה-claim של המייל מגיע רק מ-Google. scripts/send-push.mjs משתמש ב-Admin SDK ולא מושפע מהכללים.
+// session אנונימי (ברירת המחדל באפליקציה עד שמתחברים) כבר לא מספיק.
+// claim המייל לבדו לא מספיק: Service Account של הפרויקט יכול לחתום custom token עם claim בשם email (וגם
+// email_verified). ה-claim "firebase" שמור, ולכן sign_in_provider == "google.com" אינו ניתן לזיוף כך.
+// בדיקות: rules-tests/. scripts/send-push.mjs משתמש ב-Admin SDK ולא מושפע מהכללים.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isLiran() {
+      return request.auth != null
+        && request.auth.token.email == "liranmua@gmail.com"
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == "google.com";
+    }
+
     // הנתיב המשפחתי האמיתי.
     match /families/fam_fd8a2e611ce12ff0e8bce649/{document=**} {
-      allow read, write: if request.auth != null && request.auth.token.email == "liranmua@gmail.com";
+      allow read, write: if isLiran();
     }
 
     // מרחב חול לבדיקות בלבד (?fam=test_...). מבודד מהנתיב האמיתי.
     match /families/{fam}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.token.email == "liranmua@gmail.com"
-                         && fam.matches('test_[a-zA-Z0-9_-]+');
+      allow read, write: if isLiran() && fam.matches('test_[a-zA-Z0-9_-]+');
     }
 
     // כל השאר חסום.
