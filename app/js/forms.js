@@ -14,7 +14,12 @@ import {
   PERSONAL_STORE, CURRENCIES, LINK_ERROR, isPersonal, personalDefaults, ownerOf, ownerForEmail,
   safeLink, parsePrice, labelSuggestions,
 } from "./personal-list.js";
-import { renderAll, projectProgress, subtaskProgress, getActiveStoreType, groupByCategory } from "./render.js";
+import {
+  SUPERMARKET, findActiveDuplicate, findCatalogMatch, categoryForNew, planAdditions, supermarketSuggestions,
+  parseImportLines, planImport,
+} from "./shop-text.js";
+import { canSeeMarket } from "./market.js";
+import { renderAll, projectProgress, subtaskProgress, getActiveStoreType, groupByCategory, categoryDatalistId } from "./render.js";
 import { showScreen } from "./nav.js";
 import {
   fetchCalendarList as calFetchCalendarList, getAllCalendars as calGetAllCalendars,
@@ -59,11 +64,17 @@ function wireBulkAddToggle(ids, onSave) {
 // בלי הערות/מחיר, סטטוס "חסר"). linkedProjectId מתויג אוטומטית אם ניתן.
 const newPersonalFields = () => personalDefaults(currentUser() && currentUser().email);
 
+// ---- כפילויות בסופר (Family_OS_Supermarket_Upgrade_Brief.md) ----
+const alreadyListed = (name) => `${name} כבר ברשימה`;
+
 export async function bulkAddShoppingItems(names, storeType, linkedProjectId = null) {
-  for (const name of names) {
+  const smart = storeType === SUPERMARKET;
+  const { toAdd, skipped } = smart ? planAdditions(names, state.shopping, storeType) : { toAdd: names, skipped: [] };
+  if (smart) showToast(skipped.length ? `נוספו ${toAdd.length}, דילגתי על ${skipped.length} שכבר ברשימה` : `נוספו ${toAdd.length}`);
+  for (const name of toAdd) {
     await upsert("shopping", {
       ...(storeType === PERSONAL_STORE ? newPersonalFields() : {}),
-      name, storeType, category: null, qty: "1", price: null, notes: null, status: "חסר",
+      name, storeType, category: smart ? categoryForNew(name, null, state.inventory) : null, qty: "1", price: null, notes: null, status: "חסר",
       linkedProjectId: linkedProjectId || null,
       addedBy: deviceLabel(),
     });
@@ -72,11 +83,16 @@ export async function bulkAddShoppingItems(names, storeType, linkedProjectId = n
 
 // ---- כפתורי קיצור-דרך במסך הבית (Family_OS_Home_Shortcuts_Brief.md) ----
 // אותן ברירות מחדל בדיוק כמו הוספה בודדת רגילה (taskFormBody / shoppingFormBody).
+// מחזירה את ההודעה להציג אם לא נוסף (כבר ברשימה), אחרת null.
 export async function quickAddShoppingItem(name, qty, storeType = "סופר") {
+  const smart = storeType === SUPERMARKET;
+  const dup = smart && findActiveDuplicate(state.shopping, name, storeType);
+  if (dup) return alreadyListed(dup.name);
   await upsert("shopping", {
-    name, storeType, category: null, qty: qty || "1", price: null, notes: null, status: "חסר",
+    name, storeType, category: smart ? categoryForNew(name, null, state.inventory) : null, qty: qty || "1", price: null, notes: null, status: "חסר",
     linkedProjectId: null, addedBy: deviceLabel(),
   });
+  return null;
 }
 
 // "מוביל" חובה — ברירת מחדל: המשתמש המחובר (אם מזוהה), אחרת הראשון ברשימה, כמו בטופס הרגיל.
@@ -105,19 +121,63 @@ export async function bulkAddPackingItems(projectId, names) {
   await upsert("project", { ...p, packingItems: [...(p.packingItems || []), ...created] });
 }
 
+// ---- ייבוא שורות לקטלוג הסופר (ללירן בלבד) ----
+// הטקסט חי רק בתיבה שבחלון: לא נשמר, ונעלם עם סגירתו. שום דבר לא נכנס לרשימה הפעילה.
+export function openCatalogImport() {
+  if (!canSeeMarket()) return;
+  openModal(`
+    <div class="modal-header"><h2>ייבוא לקטלוג הסופר</h2><button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button></div>
+    <div class="modal-body">
+      <div id="importStepText">
+        <p class="log-empty" style="margin:0 0 8px">שורה לפריט: <bdi>קטגוריה | שם</bdi>, או שם בלבד. שורות ריקות ושורות שמתחילות ב-# מדולגות.</p>
+        <div class="form-field"><textarea id="importText" rows="10" autocomplete="off"></textarea></div>
+        <div class="field-error" id="importError" hidden></div>
+        <div class="form-actions"><div></div><div class="form-actions-right"><button type="button" class="btn-secondary" id="importCancel">ביטול</button><button type="button" class="btn-primary" id="importCheck">המשך</button></div></div>
+      </div>
+      <div id="importStepConfirm" hidden>
+        <p id="importSummary"></p>
+        <div class="form-actions"><div></div><div class="form-actions-right"><button type="button" class="btn-secondary" id="importBack">חזרה</button><button type="button" class="btn-primary" id="importGo">ייבוא</button></div></div>
+      </div>
+    </div>`);
+  const $ = (id) => document.getElementById(id);
+  const step = (confirm) => { $("importStepText").hidden = confirm; $("importStepConfirm").hidden = !confirm; };
+  const plan = () => planImport(parseImportLines($("importText").value), state.inventory);
+  $("modalCloseBtn").addEventListener("click", closeModal);
+  $("importCancel").addEventListener("click", closeModal);
+  $("importBack").addEventListener("click", () => step(false));
+  $("importCheck").addEventListener("click", () => {
+    const { toAdd, existing } = plan();
+    const err = $("importError");
+    err.hidden = toAdd.length + existing > 0;
+    if (!err.hidden) { err.textContent = "לא נמצאו שורות לייבוא."; return; }
+    $("importSummary").textContent = `ייכנסו ${toAdd.length}, כבר קיימים ${existing}`;
+    $("importGo").disabled = !toAdd.length;
+    step(true);
+  });
+  $("importGo").addEventListener("click", () => {
+    if (!canSeeMarket()) return closeModal();
+    const { toAdd } = plan(); // מחושב שוב: הקטלוג אולי השתנה בינתיים
+    closeModal();
+    // בלי await בין הפריטים: המזהה נקבע מיד, וכתיבה אופליין לא עוצרת את השאר.
+    const added = toAdd.map((e) => {
+      const row = { name: e.name, category: e.category, storeType: SUPERMARKET };
+      upsert("inventoryItem", row);
+      return row;
+    });
+    showUndoToast(`נוספו ${added.length} לקטלוג הסופר`, () => added.forEach((row) => remove("inventoryItem", row.id)), 12000);
+  });
+}
+
 // ---- "מלאי כללי" (Family_OS_Shopping_Inventory_Brief.md) ----
 // מחזירה פעולת ביטול לשינוי בקטלוג (או null). "✓ קניתי" מוחק את הפריט מהרשימה הפעילה (לא רק משנה סטטוס) ומעביר אותו לקטלוג
-// לתוספת מהירה, נפרד לכל סוג חנות — דה-דופ לפי שם (בלי הבדל רישיות/רווחים).
-const normName = (s) => String(s || "").trim().toLowerCase();
-
+// לתוספת מהירה, נפרד לכל סוג חנות — דה-דופ לפי "אותו פריט" (כולל יחיד/רבים, shop-text.js).
 async function addToInventoryAndDeleteShoppingItem(item) {
-  const dup = state.inventory.find(
-    (x) => (x.storeType || "") === (item.storeType || "") && normName(x.name) === normName(item.name)
-  );
+  const storeType = item.storeType || SUPERMARKET; // פריט ישן בלי storeType מוצג ב"סופר"
+  const dup = findCatalogMatch(state.inventory, item.name, storeType);
   let undoCatalog = null;
   if (!dup) {
     const inv = await upsert("inventoryItem", {
-      name: item.name, category: item.category || null, storeType: item.storeType,
+      name: item.name, category: item.category || null, storeType,
       ...(isPersonal(item) ? { link: item.link || null } : {}),
     });
     undoCatalog = () => remove("inventoryItem", inv.id);
@@ -482,7 +542,7 @@ function shopProjRowHtml(s) {
       <button class="icon-edit-btn" data-open-shop="${esc(s.id)}" aria-label="פתיחת הפריט">↗</button>
     </div>
     <div class="shop-detail-inline ${isOpen ? "open" : ""}">
-      <input type="text" class="inline-cat-input" list="shopCategoryDatalist" data-cat-shop="${esc(s.id)}" value="${escAttr(s.category || "")}" placeholder="קטגוריה">
+      <input type="text" class="inline-cat-input" list="${categoryDatalistId(s)}" data-cat-shop="${esc(s.id)}" value="${escAttr(s.category || "")}" placeholder="קטגוריה">
     </div>`;
 }
 
@@ -1057,9 +1117,11 @@ function projectFormBody(p) {
 // קטגוריה: טקסט חופשי עם השלמה אוטומטית מתוך קטגוריות שכבר הוזנו בעבר — לא
 // רשימה סגורה (Family_OS_Category_View_Brief.md). קניות ואריזה נשארות נפרדות
 // (הצעות של סוג אחד לא "מזהמות" את השני).
-function shoppingCategoryOptions() {
-  return [...new Set(state.shopping.filter((s) => !isPersonal(s)).map((s) => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
+function shoppingCategoryOptions(storeType) {
+  const used = [...new Set(state.shopping.filter((s) => !isPersonal(s)).map((s) => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
+  return storeType === SUPERMARKET ? supermarketSuggestions(used) : used;
 }
+const categoryOptionsHtml = (storeType) => shoppingCategoryOptions(storeType).map((c) => `<option value="${escAttr(c)}">`).join("");
 function packingCategoryOptions() {
   const all = state.projects.flatMap((p) => (p.packingItems || []).map((it) => it.category));
   return [...new Set(all.filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
@@ -1094,7 +1156,7 @@ function shoppingFormBody(s) {
       <div class="form-field"><label for="f-price">מחיר ליחידה (₪, לא חובה)</label><input type="number" id="f-price" step="0.1" min="0" value="${s.price != null ? escAttr(s.price) : ""}" placeholder="למשל 12.90"></div>
       <div class="form-field"><label for="f-status">סטטוס</label><select id="f-status">${optionList(SHOP_STATUS_OPTIONS, s.status || "חסר")}</select></div>
     </div>
-    <datalist id="shopCategoryDatalistModal">${shoppingCategoryOptions().map((c) => `<option value="${escAttr(c)}">`).join("")}</datalist>
+    <datalist id="shopCategoryDatalistModal">${categoryOptionsHtml(storeType)}</datalist>
     <div class="form-field"><label for="f-linkedProjectId">שייך לפרויקט (לא חובה)</label><select id="f-linkedProjectId"><option value="">—</option>${state.projects.map((p) => `<option value="${escAttr(p.id)}" ${p.id === s.linkedProjectId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
     <div class="form-field"><label for="f-notes">הערות (לא חובה)</label><input type="text" id="f-notes" value="${escAttr(s.notes || "")}" placeholder="למשל: הסוג האורגני"></div>`;
 }
@@ -1184,6 +1246,12 @@ function wireForm(kind, existing) {
     wireSubtaskRemoveButtons();
   }
 
+  // הצעות הקטגוריה תלויות ברשימה: ב"סופר" הקבועות קודם.
+  const storeSelect = kind === "shopping" ? document.querySelector("select#f-storeType") : null;
+  if (storeSelect) storeSelect.addEventListener("change", () => {
+    document.getElementById("shopCategoryDatalistModal").innerHTML = categoryOptionsHtml(storeSelect.value);
+  });
+
   if (existing) {
     const delBtn = document.getElementById("deleteItemBtn");
     if (delBtn) wireDeleteButton(delBtn, kind, existing.id);
@@ -1194,11 +1262,11 @@ function wireForm(kind, existing) {
     const err = document.getElementById("formError");
     err.hidden = true;
     try {
-      const ok = await saveFromForm(kind, existing);
+      const ok = await saveFromForm(kind, existing); // מחרוזת = נסגר בלי להוסיף, עם ההודעה הזו
       if (!ok) return;
       closeModal();
       renderAll();
-      showToast(existing ? "העדכון נשמר" : "נוסף בהצלחה");
+      showToast(typeof ok === "string" ? ok : existing ? "העדכון נשמר" : "נוסף בהצלחה");
     } catch (ex) {
       err.textContent = "שגיאה בשמירה: " + (ex && ex.message ? ex.message : ex);
       err.hidden = false;
@@ -1352,7 +1420,14 @@ async function saveFromForm(kind, existing) {
       linkedProjectId: val("f-linkedProjectId") || null,
     };
     if (existing) obj.id = existing.id;
-    else obj.addedBy = deviceLabel(); // לזיהוי "מכשיר אחר הוסיף" בהתראות (ראו notifications.js) — לא שדה בטופס
+    else {
+      if (obj.storeType === SUPERMARKET) {
+        const dup = findActiveDuplicate(state.shopping, name, SUPERMARKET);
+        if (dup) return alreadyListed(dup.name);
+        obj.category = categoryForNew(name, obj.category, state.inventory);
+      }
+      obj.addedBy = deviceLabel(); // לזיהוי "מכשיר אחר הוסיף" בהתראות (ראו notifications.js) — לא שדה בטופס
+    }
     await upsert("shopping", obj);
   } else if (kind === "weeklyBlock") {
     const obj = {

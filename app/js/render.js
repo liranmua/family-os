@@ -16,8 +16,11 @@ import {
 import { toast as showToast } from "./toast.js";
 import {
   openItemForm, openTaskDetail, openUpdateForm, openFinanceForm,
-  openProjectDetail, refreshProjectDetailIfOpen, openCalendarSettingsForm, markShoppingItemBought,
+  openProjectDetail, refreshProjectDetailIfOpen, openCalendarSettingsForm, markShoppingItemBought, openCatalogImport,
 } from "./forms.js";
+import {
+  SUPERMARKET, compareSupermarketCategories, supermarketSuggestions, findActiveDuplicate, guessCategory,
+} from "./shop-text.js";
 import { showScreen } from "./nav.js";
 import {
   isConnected as calIsConnected, getEvents as calGetEvents, getLastFetchedAt as calGetLastFetchedAt, getEventType, CALENDAR_TYPES,
@@ -263,12 +266,16 @@ export function setActiveStoreType(v) { activeStoreType = v; }
 export function getActiveStoreType() { return activeStoreType; }
 
 function itemStoreType(s) { return s.storeType || SHOP_STORE_TYPES[0]; }
+// ב"סופר" יש רשימת הצעות וסדר קבוצות משלו (לפי המעבר בסופר, shop-text.js); בשאר הרשימות בלי שינוי.
+export const categoryDatalistId = (s) => (itemStoreType(s) === SUPERMARKET ? "shopSuperCategoryDatalist" : "shopCategoryDatalist");
+const groupFor = (items, personal) =>
+  groupByCategory(items, personal ? NO_LABEL : undefined, activeStoreType === SUPERMARKET ? compareSupermarketCategories : undefined);
 
 // תצוגה מסווגת לפי קטגוריה (Family_OS_Category_View_Brief.md) — כללי, לשימוש גם
 // בקניות (כאן) וגם ברשימת אריזה בפרויקט (forms.js). קטגוריה היא טקסט חופשי, לא
 // רשימה סגורה; פריטים בלי קטגוריה מקובצים תחת "ללא קטגוריה" בסוף, לא נעלמים.
 const NO_CATEGORY = "ללא קטגוריה";
-export function groupByCategory(items, emptyLabel = NO_CATEGORY) {
+export function groupByCategory(items, emptyLabel = NO_CATEGORY, compare = (a, b) => a.localeCompare(b, "he")) {
   const groups = new Map();
   items.forEach((it) => {
     const key = (it.category || "").trim() || emptyLabel;
@@ -276,7 +283,7 @@ export function groupByCategory(items, emptyLabel = NO_CATEGORY) {
     groups.get(key).push(it);
   });
   const keys = [...groups.keys()];
-  const withCat = keys.filter((k) => k !== emptyLabel).sort((a, b) => a.localeCompare(b, "he"));
+  const withCat = keys.filter((k) => k !== emptyLabel).sort(compare);
   const ordered = keys.includes(emptyLabel) ? [...withCat, emptyLabel] : withCat;
   return ordered.map((category) => ({ category, items: groups.get(category) }));
 }
@@ -397,7 +404,7 @@ function shopRowHtml(s) {
             <div class="shop-detail-grid">
               <label class="shop-detail-field">
                 <span>קטגוריה</span>
-                <input type="text" class="inline-cat-input" list="shopCategoryDatalist" data-cat-shop="${esc(s.id)}" value="${esc(s.category || "")}" placeholder="קטגוריה">
+                <input type="text" class="inline-cat-input" list="${categoryDatalistId(s)}" data-cat-shop="${esc(s.id)}" value="${esc(s.category || "")}" placeholder="קטגוריה">
               </label>
               <div class="shop-detail-field"><span>מחיר</span><span>${s.price != null ? fmtMoney(s.price) : "—"}</span></div>
               <div class="shop-detail-field"><span>סה״כ</span><span>${lt != null ? fmtMoney(lt) : "—"}</span></div>
@@ -483,7 +490,7 @@ function renderShopInventory() {
   } else if (q && !filtered.length) {
     resultsHtml = `<div class="log-empty">אין התאמות ל"${esc(shopInventoryQuery)}"</div>`;
   } else {
-    resultsHtml = groupByCategory(filtered, personal ? NO_LABEL : undefined)
+    resultsHtml = groupFor(filtered, personal)
       .map(({ category, items }) => {
         const isOpen = q ? true : openInvCategories.has(category);
         return `
@@ -519,9 +526,12 @@ function renderShopInventory() {
     btn.addEventListener("click", async () => {
       const inv = state.inventory.find((i) => i.id === btn.dataset.invAdd);
       if (!inv) return;
+      const smart = inv.storeType === SUPERMARKET;
+      const dup = smart && findActiveDuplicate(state.shopping, inv.name, SUPERMARKET);
+      if (dup) { showToast(`${dup.name} כבר ברשימה`); return; }
       await upsert("shopping", {
         ...(isPersonal(inv) ? { ...personalDefaults(currentUser() && currentUser().email), link: inv.link || null, price: null, notes: null } : {}),
-        name: inv.name, storeType: inv.storeType, category: inv.category || null, qty: "1", status: "חסר", addedBy: deviceLabel(),
+        name: inv.name, storeType: inv.storeType, category: inv.category || (smart ? guessCategory(inv.name) : null), qty: "1", status: "חסר", addedBy: deviceLabel(),
       });
       showToast(`נוסף לרשימה: ${inv.name}`);
     })
@@ -558,7 +568,7 @@ export function renderShopping() {
     ? (personalScope === "mine" ? "אין פריטים שלך ברשימה האישית" : "הרשימה האישית ריקה")
     : `הרשימה "${esc(activeStoreType)}" ריקה — הוסיפו פריט עם הכפתור למעלה`;
   const rows = list.length
-    ? groupByCategory(list, personal ? NO_LABEL : undefined)
+    ? groupFor(list, personal)
         .map(({ category, items }) => {
           const isOpen = openShopCategories.has(category);
           const header = `
@@ -574,13 +584,13 @@ export function renderShopping() {
     <thead><tr>${personal ? "<th>פריט</th><th></th>" : "<th>פריט</th><th>כמות</th><th>סטטוס</th><th></th>"}</tr></thead>
     <tbody>${rows}</tbody>`;
 
-  const dl = document.getElementById("shopCategoryDatalist");
-  if (dl) {
-    const cats = personal
-      ? labelSuggestions(state.shopping, state.inventory)
-      : [...new Set(state.shopping.filter((s) => !isPersonal(s)).map((s) => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
-    dl.innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join("");
-  }
+  const used = [...new Set(state.shopping.filter((s) => !isPersonal(s)).map((s) => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
+  const fill = (id, cats) => {
+    const dl = document.getElementById(id);
+    if (dl) dl.innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join("");
+  };
+  fill("shopCategoryDatalist", personal ? labelSuggestions(state.shopping, state.inventory) : used);
+  fill("shopSuperCategoryDatalist", supermarketSuggestions(used));
 
   document.querySelectorAll("#shopTable tr.cat-header-row").forEach((row) => {
     const toggle = () => {
@@ -995,6 +1005,21 @@ export function renderDriveSettings() {
   if (sel) { input.focus(); input.setSelectionRange(sel[0], sel[1]); }
 }
 
+// ---- ייבוא שורות לקטלוג הסופר (הגדרות, ללירן בלבד) ----
+function renderShopImportSettings() {
+  const el = document.getElementById("shopImportSettings");
+  if (!el) return;
+  el.hidden = !canSeeMarket();
+  el.innerHTML = el.hidden ? "" : `
+    <h3 class="settings-sub" style="margin-top:20px">🛒 קניות</h3>
+    <div class="toolbar-row" style="justify-content:space-between;align-items:center">
+      <span style="font-size:13px">ייבוא לקטלוג הסופר</span>
+      <button class="icon-edit-btn" id="shopImportBtn">ייבוא</button>
+    </div>`;
+  const btn = document.getElementById("shopImportBtn");
+  if (btn) btn.addEventListener("click", openCatalogImport);
+}
+
 // ---- התראות Push (סבב 2, Family_OS_Notifications_Brief.md, מסלול ב') ----
 
 export function renderPushSettings() {
@@ -1036,6 +1061,7 @@ export function renderAll() {
   renderShopping();
   renderPeople();
   renderDriveSettings();
+  renderShopImportSettings();
   renderPushSettings();
   renderCalendarScreen();
   refreshProjectDetailIfOpen();

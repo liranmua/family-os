@@ -364,7 +364,7 @@ export function wireHome() {
     const store = shopStore;
     shopName.value = "";
     shopQty.value = "1";
-    await quickAddShoppingItem(value, qty, store);
-    toast(`נוסף לרשימת ${store}: ${value}`);
+    const skipped = await quickAddShoppingItem(value, qty, store);
+    toast(skipped || `נוסף לרשימת ${store}: ${value}`);
   });
 }
