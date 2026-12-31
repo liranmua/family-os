@@ -1,0 +1,20 @@
+name: Prices probe
+
+# בדיקת היתכנות (שלב 0, Family_OS_Chain_Prices_Brief.md): ידני בלבד. בלי סודות ובלי Firestore.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node scripts/prices-probe.mjs
