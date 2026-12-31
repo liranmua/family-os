@@ -148,6 +148,11 @@ export async function writeMeta(key, value) {
   await setDoc(familyDoc("meta", key), { value: stripUndefined(value) });
 }
 
+// עדכון שדות בלבד, בלי לדרוס שדות שמישהו אחר (ה-job של המחירים) כותב באותו מסמך.
+export async function mergeMeta(key, partial) {
+  await setDoc(familyDoc("meta", key), { value: stripUndefined(partial) }, { merge: true });
+}
+
 // מחיקת כל תוכן אוסף (ל"אפס הכל")
 export async function clearCollection(name) {
   const snap = await getDocs(familyCol(name));

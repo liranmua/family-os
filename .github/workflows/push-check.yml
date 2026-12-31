@@ -34,3 +34,11 @@ jobs:
           # גשר Sheets (scripts/sheets-sync.mjs). חסר סוד = מדלגים על החלק שלו.
           EMAIL_SHEET_ID: ${{ secrets.EMAIL_SHEET_ID }}
           SNAPSHOT_SHEET_ID: ${{ secrets.SNAPSHOT_SHEET_ID }}
+      # מחירי סופר ("רענן עכשיו" / המועד השבועי). כאן כי ה-schedule של price-refresh.yml מתעכב בשעות.
+      # כשאין מה לעשות: קריאה אחת ויציאה. כישלון לא מפיל את הפוש.
+      - run: node scripts/price-refresh.mjs
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}

@@ -17,10 +17,15 @@ import { toast as showToast } from "./toast.js";
 import {
   openItemForm, openTaskDetail, openUpdateForm, openFinanceForm,
   openProjectDetail, refreshProjectDetailIfOpen, openCalendarSettingsForm, markShoppingItemBought, openCatalogImport,
+  openPriceChoice, resetPriceChoice,
 } from "./forms.js";
 import {
   SUPERMARKET, compareSupermarketCategories, supermarketSuggestions, findActiveDuplicate, guessCategory,
 } from "./shop-text.js";
+import {
+  readSettings as readPriceSettings, lineTotal, cartSummary, needsChoice, priceSource, priceCarry,
+} from "./shop-prices.js";
+import { renderPriceSettings } from "./price-settings.js";
 import { showScreen } from "./nav.js";
 import {
   isConnected as calIsConnected, getEvents as calGetEvents, getLastFetchedAt as calGetLastFetchedAt, getEventType, CALENDAR_TYPES,
@@ -342,14 +347,6 @@ function renderShopViewTabs() {
   );
 }
 
-// מחיר ליחידה × כמות. כמות היא טקסט חופשי ("2", "1 ק״ג", "קרטון") — מוציאים
-// ממנה מספר מוביל אם יש, אחרת מניחים יחידה אחת.
-function lineTotal(s) {
-  if (s.price == null) return null;
-  const qtyNum = parseFloat(s.qty);
-  const mult = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 1;
-  return s.price * mult;
-}
 function fmtMoney(n) {
   const r = Math.round(n * 100) / 100;
   return Number.isInteger(r) ? `₪${r}` : `₪${r.toFixed(2)}`;
@@ -358,13 +355,29 @@ function fmtMoney(n) {
 function renderShopSubtotal(list) {
   const el = document.getElementById("shopSubtotal");
   if (!el) return;
+  const cart = activeStoreType === SUPERMARKET && list.length > 0;
+  el.classList.toggle("cart-total", cart); // ב"סופר" הסכום נעוץ בראש הרשימה
   if (!list.length) { el.innerHTML = ""; return; }
+  if (cart) { el.innerHTML = cartHtml(list); return; }
   const withPrice = list.filter((s) => s.price != null);
   const total = withPrice.reduce((sum, s) => sum + (lineTotal(s) || 0), 0);
   el.innerHTML = `
     <span class="shop-subtotal-label">סך הכל לרשימה</span>
     <span class="shop-subtotal-value">${fmtMoney(total)}</span>
     ${withPrice.length < list.length ? `<span class="shop-subtotal-note">(${list.length - withPrice.length} בלי מחיר)</span>` : ""}`;
+}
+
+function cartHtml(list) {
+  const c = cartSummary(list, readPriceSettings(state.shopPrices).chains);
+  const notes = [
+    c.approx ? `מחיר ל-${c.counted} מתוך ${c.count}` : "",
+    c.pending ? `${c.pending} לבחירת מוצר` : "",
+  ].filter(Boolean).join(" · ");
+  return `
+    <span class="shop-subtotal-label">סכום עגלה</span>
+    <span class="shop-subtotal-value">${c.approx ? "~" : ""}${fmtMoney(c.total)}</span>
+    ${notes ? `<span class="shop-subtotal-note">${notes}</span>` : ""}
+    ${c.perChain.length ? `<span class="cart-chains">${c.perChain.map((x) => `${esc(x.chain)} ${fmtMoney(x.total)} (${x.count} פריטים)`).join(" · ")}</span>` : ""}`;
 }
 
 // קטגוריות פתוחות (accordion) — לא נשמר בין ביקורים, מתאפס בכל כניסה מחדש
@@ -389,9 +402,12 @@ function shopRowHtml(s) {
   const lt = lineTotal(s);
   const proj = s.linkedProjectId ? state.projects.find((p) => p.id === s.linkedProjectId) : null;
   const isOpen = openShopDetails.has(s.id);
+  const smart = itemStoreType(s) === SUPERMARKET;
+  const pick = smart && needsChoice(s) ? `<button type="button" class="pick-tag" data-pick-price="${esc(s.id)}">בחר מוצר</button>` : "";
+  const chains = readPriceSettings(state.shopPrices).chains;
   return `
         <tr class="row-click" data-shop-id="${esc(s.id)}" tabindex="0">
-          <td>${esc(s.name)}${proj ? `<span class="related-badge" style="margin-inline-start:6px">🧩 ${esc(proj.name)}</span>` : ""}</td>
+          <td>${esc(s.name)}${proj ? `<span class="related-badge" style="margin-inline-start:6px">🧩 ${esc(proj.name)}</span>` : ""}${pick}</td>
           <td>${esc(s.qty || "—")}</td>
           <td><span class="shop-pill shop-${esc(s.status)}">${esc(s.status)}</span></td>
           <td class="shop-actions-cell">
@@ -406,9 +422,11 @@ function shopRowHtml(s) {
                 <span>קטגוריה</span>
                 <input type="text" class="inline-cat-input" list="${categoryDatalistId(s)}" data-cat-shop="${esc(s.id)}" value="${esc(s.category || "")}" placeholder="קטגוריה">
               </label>
-              <div class="shop-detail-field"><span>מחיר</span><span>${s.price != null ? fmtMoney(s.price) : "—"}</span></div>
+              <div class="shop-detail-field"><span>${s.weighted ? "מחיר לק״ג" : "מחיר"}</span><span>${s.price != null ? fmtMoney(s.price) : "—"}</span></div>
               <div class="shop-detail-field"><span>סה״כ</span><span>${lt != null ? fmtMoney(lt) : "—"}</span></div>
+              ${smart ? `<div class="shop-detail-field"><span>מקור המחיר</span><span>${esc(priceSource(s, chains))}</span></div>` : ""}
               <div class="shop-detail-field"><span>הערות</span><span>${esc(s.notes || "—")}</span></div>
+              ${smart && (s.barcode || s.priceNoMatch) ? `<div class="shop-detail-field"><span>מוצר</span><button type="button" class="icon-edit-btn" data-reset-price="${esc(s.id)}">בחירה מחדש</button></div>` : ""}
             </div>
           </td>
         </tr>`;
@@ -532,6 +550,7 @@ function renderShopInventory() {
       await upsert("shopping", {
         ...(isPersonal(inv) ? { ...personalDefaults(currentUser() && currentUser().email), link: inv.link || null, price: null, notes: null } : {}),
         name: inv.name, storeType: inv.storeType, category: inv.category || (smart ? guessCategory(inv.name) : null), qty: "1", status: "חסר", addedBy: deviceLabel(),
+        ...(smart ? priceCarry(inv) : {}),
       });
       showToast(`נוסף לרשימה: ${inv.name}`);
     })
@@ -621,6 +640,10 @@ export function renderShopping() {
       if (s) markShoppingItemBought(s);
     });
   });
+  document.querySelectorAll("#shopTable [data-pick-price]").forEach((btn) =>
+    btn.addEventListener("click", (e) => { e.stopPropagation(); openPriceChoice(btn.dataset.pickPrice); }));
+  document.querySelectorAll("#shopTable [data-reset-price]").forEach((btn) =>
+    btn.addEventListener("click", (e) => { e.stopPropagation(); resetPriceChoice(btn.dataset.resetPrice); }));
   document.querySelectorAll("#shopTable [data-toggle-shop-detail]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1062,6 +1085,7 @@ export function renderAll() {
   renderPeople();
   renderDriveSettings();
   renderShopImportSettings();
+  renderPriceSettings();
   renderPushSettings();
   renderCalendarScreen();
   refreshProjectDetailIfOpen();

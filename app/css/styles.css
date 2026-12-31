@@ -173,6 +173,27 @@ header .sub { font-size: 12.5px; opacity: .75; margin-top: 3px; }
 .shop-subtotal-label { font-size: 12.5px; color: var(--text-secondary); }
 .shop-subtotal-value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .shop-subtotal-note { font-size: 11.5px; color: var(--text-secondary); font-style: italic; }
+/* מחירי סופר: סכום עגלה נעוץ, תגית "בחר מוצר" וחלון הבחירה */
+.shop-subtotal.cart-total { position: sticky; top: 0; z-index: 5; background: var(--bg-card); padding: 9px 12px; border: 1px solid #E5E2DB; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,.05); }
+.cart-chains { flex-basis: 100%; font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.pick-tag { margin-inline-start: 6px; border: 1px solid #D9C27A; background: #FFF6D9; color: #6B5300; border-radius: 999px; padding: 2px 9px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.price-options { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.price-option { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; border: 1px solid #E5E2DB; border-radius: 10px; background: var(--bg-card); color: var(--text-primary); padding: 9px 11px; font: inherit; cursor: pointer; }
+.price-option:hover, .price-option:focus-visible { border-color: var(--text-secondary); }
+.price-option-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; font-size: 13px; }
+.price-option-main > span { font-size: 11.5px; color: var(--text-secondary); }
+.price-option-price { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.price-manual { display: flex; gap: 8px; margin-top: 10px; }
+.price-manual[hidden] { display: none; }
+.price-manual input { flex: 1; min-width: 0; }
+.price-note { display: block; margin-top: 3px; font-size: 11px; color: var(--text-secondary); }
+/* בטלפון: ריווח צר ותגית בשורה משלה, כדי ש"✓ קניתי" יישאר על המסך */
+@media (max-width: 520px) {
+  #shopTable th, #shopTable td { padding-inline: 5px; }
+  #shopTable .btn-bought { padding-inline: 8px; }
+  #shopTable .shop-actions-cell { gap: 4px; }
+  .pick-tag { display: table; margin: 4px 0 0; }
+}
 /* היומן משתמש בעיצוב הקיים של .urgent-group/.ug-head/.urgent-item (ראו "מסך משימות: דשבורד" למעלה) — לא סגנון נפרד. */
 
 /* ---- לוח שבועי משפחתי: בלוק פנימי בתוך תצוגת היומן, מסומן בבירור (לא אירוע Google) ---- */

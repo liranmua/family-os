@@ -1,7 +1,7 @@
 // Family OS — מודאל פירוט משימה + טופסי הוספה/עריכה/מחיקה.
 // מבוסס family_hub_dashboard.html. כל שמירה עוברת דרך state.js (write-through ל-IndexedDB).
 
-import { state, upsert, remove, saveFinance } from "./state.js";
+import { state, upsert, remove, saveFinance, saveShopPrices } from "./state.js";
 import { deviceLabel } from "./cloud.js";
 import { currentUser } from "./auth.js";
 import { toast as showToast, showUndoToast } from "./toast.js";
@@ -18,6 +18,10 @@ import {
   SUPERMARKET, findActiveDuplicate, findCatalogMatch, categoryForNew, planAdditions, supermarketSuggestions,
   parseImportLines, planImport,
 } from "./shop-text.js";
+import {
+  PRICE_CHAINS, readSettings as readPriceSettings, mainChain, needsChoice, chooseCandidate, rejectCandidates,
+  setManualPrice, resetChoice, priceCarry, catalogWithPrice, clearPriceFields,
+} from "./shop-prices.js";
 import { canSeeMarket } from "./market.js";
 import { renderAll, projectProgress, subtaskProgress, getActiveStoreType, groupByCategory, categoryDatalistId } from "./render.js";
 import { showScreen } from "./nav.js";
@@ -66,6 +70,8 @@ const newPersonalFields = () => personalDefaults(currentUser() && currentUser().
 
 // ---- כפילויות בסופר (Family_OS_Supermarket_Upgrade_Brief.md) ----
 const alreadyListed = (name) => `${name} כבר ברשימה`;
+// פריט שנוסף מחדש מקבל מהקטלוג את המוצר שנבחר בעבר (barcode ומחיר אחרון).
+const catalogPrice = (name) => priceCarry(findCatalogMatch(state.inventory, name, SUPERMARKET));
 
 export async function bulkAddShoppingItems(names, storeType, linkedProjectId = null) {
   const smart = storeType === SUPERMARKET;
@@ -77,6 +83,7 @@ export async function bulkAddShoppingItems(names, storeType, linkedProjectId = n
       name, storeType, category: smart ? categoryForNew(name, null, state.inventory) : null, qty: "1", price: null, notes: null, status: "חסר",
       linkedProjectId: linkedProjectId || null,
       addedBy: deviceLabel(),
+      ...(smart ? catalogPrice(name) : {}),
     });
   }
 }
@@ -91,6 +98,7 @@ export async function quickAddShoppingItem(name, qty, storeType = "סופר") {
   await upsert("shopping", {
     name, storeType, category: smart ? categoryForNew(name, null, state.inventory) : null, qty: qty || "1", price: null, notes: null, status: "חסר",
     linkedProjectId: null, addedBy: deviceLabel(),
+    ...(smart ? catalogPrice(name) : {}),
   });
   return null;
 }
@@ -168,6 +176,72 @@ export function openCatalogImport() {
   });
 }
 
+// ---- בחירת מוצר ומחיר (Family_OS_Chain_Prices_Brief.md) ----
+async function savePriceChange(before, after, message) {
+  await upsert("shopping", after);
+  showUndoToast(message, () => upsert("shopping", before));
+}
+
+export function openPriceChoice(itemId) {
+  const item = state.shopping.find((x) => x.id === itemId);
+  if (!item || !needsChoice(item)) return;
+  const settings = readPriceSettings(state.shopPrices);
+  const main = mainChain(settings.chains);
+  const chain = main?.chain || PRICE_CHAINS[0];
+  openModal(`
+    <div class="modal-header"><h2>${esc(item.name)}</h2><button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button></div>
+    <div class="modal-body">
+      <div class="price-options">
+        ${item.priceCandidates.map((c, i) => `
+          <button type="button" class="price-option" data-candidate="${i}">
+            <span class="price-option-main"><b>${esc(c.name)}</b><span>${esc([c.manufacturer, c.size].filter(Boolean).join(" · "))}</span></span>
+            <span class="price-option-price">₪${esc(Number(c.price).toFixed(2))}</span>
+          </button>`).join("")}
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn-secondary" id="priceNone">אף אחד לא מתאים</button>
+        <button type="button" class="btn-secondary" id="priceManualToggle">מחיר ידני</button>
+      </div>
+      <form id="priceManualForm" class="price-manual" hidden>
+        <input type="number" id="priceManualValue" step="any" min="0" required placeholder="מחיר ב-₪" aria-label="מחיר ליחידה">
+        <button type="submit" class="btn-primary">שמירה</button>
+      </form>
+    </div>`);
+  const $ = (id) => document.getElementById(id);
+  // קוראים את הפריט מחדש בלחיצה: הוא אולי השתנה בזמן שהחלון פתוח.
+  const current = () => state.shopping.find((x) => x.id === itemId);
+  const apply = async (change, message) => {
+    const before = current();
+    closeModal();
+    if (before) await savePriceChange(before, change(before), message);
+  };
+  $("modalCloseBtn").addEventListener("click", closeModal);
+  modalEl().querySelectorAll("[data-candidate]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const c = item.priceCandidates[Number(btn.dataset.candidate)];
+      apply((it) => chooseCandidate(it, c, { chain, storeName: main?.storeName, at: settings.lastRunAt || new Date().toISOString() }), "המוצר נשמר");
+    })
+  );
+  $("priceNone").addEventListener("click", () => apply(rejectCandidates, "לא יוצעו שוב מוצרים לפריט הזה"));
+  $("priceManualToggle").addEventListener("click", () => { $("priceManualForm").hidden = false; $("priceManualValue").focus(); });
+  $("priceManualForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const price = Number($("priceManualValue").value);
+    apply((it) => setManualPrice(it, price), "המחיר נשמר");
+  });
+}
+
+// ביטול בחירה: מנקה גם את הקטלוג (אחרת הבחירה הישנה תחזור בהוספה הבאה) ומבקש ריענון כדי לקבל מועמדים.
+export async function resetPriceChoice(itemId) {
+  const item = state.shopping.find((x) => x.id === itemId);
+  if (!item) return;
+  const entry = findCatalogMatch(state.inventory, item.name, SUPERMARKET);
+  if (entry) await upsert("inventoryItem", clearPriceFields(entry));
+  await upsert("shopping", resetChoice(item));
+  await saveShopPrices({ requestedAt: new Date().toISOString() });
+  showToast("הבחירה בוטלה. הצעות חדשות יופיעו בעוד כמה דקות.");
+}
+
 // ---- "מלאי כללי" (Family_OS_Shopping_Inventory_Brief.md) ----
 // מחזירה פעולת ביטול לשינוי בקטלוג (או null). "✓ קניתי" מוחק את הפריט מהרשימה הפעילה (לא רק משנה סטטוס) ומעביר אותו לקטלוג
 // לתוספת מהירה, נפרד לכל סוג חנות — דה-דופ לפי "אותו פריט" (כולל יחיד/רבים, shop-text.js).
@@ -175,10 +249,13 @@ async function addToInventoryAndDeleteShoppingItem(item) {
   const storeType = item.storeType || SUPERMARKET; // פריט ישן בלי storeType מוצג ב"סופר"
   const dup = findCatalogMatch(state.inventory, item.name, storeType);
   let undoCatalog = null;
+  const smart = storeType === SUPERMARKET;
+  const priced = dup && smart ? catalogWithPrice(dup, item) : null;
   if (!dup) {
     const inv = await upsert("inventoryItem", {
       name: item.name, category: item.category || null, storeType,
       ...(isPersonal(item) ? { link: item.link || null } : {}),
+      ...(smart ? priceCarry(item) : {}),
     });
     undoCatalog = () => remove("inventoryItem", inv.id);
   } else if (isPersonal(item)) {
@@ -188,6 +265,9 @@ async function addToInventoryAndDeleteShoppingItem(item) {
       await upsert("inventoryItem", next);
       undoCatalog = () => upsert("inventoryItem", dup);
     }
+  } else if (priced) {
+    await upsert("inventoryItem", priced);
+    undoCatalog = () => upsert("inventoryItem", dup);
   }
   await remove("shopping", item.id);
   return undoCatalog;
@@ -1153,7 +1233,7 @@ function shoppingFormBody(s) {
       <div class="form-field"><label for="f-storeType">רשימה</label><select id="f-storeType">${optionList(SHOP_STORE_TYPES, storeType)}</select></div>
       <div class="form-field"><label for="f-category">קטגוריה (לא חובה)</label><input type="text" id="f-category" list="shopCategoryDatalistModal" value="${escAttr(s.category || "")}" placeholder="למשל: מטבח ובישול"></div>
       <div class="form-field"><label for="f-qty">כמות</label><input type="text" id="f-qty" value="${escAttr(s.qty || "")}" placeholder="למשל 2 / קרטון"></div>
-      <div class="form-field"><label for="f-price">מחיר ליחידה (₪, לא חובה)</label><input type="number" id="f-price" step="0.1" min="0" value="${s.price != null ? escAttr(s.price) : ""}" placeholder="למשל 12.90"></div>
+      <div class="form-field"><label for="f-price">מחיר ליחידה (₪, לא חובה)</label><input type="number" id="f-price" step="any" min="0" value="${s.price != null ? escAttr(s.price) : ""}" placeholder="למשל 12.90">${s.barcode ? `<small class="price-note">מחיר ידני יוחלף בריענון השבועי</small>` : ""}</div>
       <div class="form-field"><label for="f-status">סטטוס</label><select id="f-status">${optionList(SHOP_STATUS_OPTIONS, s.status || "חסר")}</select></div>
     </div>
     <datalist id="shopCategoryDatalistModal">${categoryOptionsHtml(storeType)}</datalist>
@@ -1419,12 +1499,18 @@ async function saveFromForm(kind, existing) {
       status: val("f-status"),
       linkedProjectId: val("f-linkedProjectId") || null,
     };
-    if (existing) obj.id = existing.id;
-    else {
+    if (existing) {
+      obj.id = existing.id;
+      if (existing.barcode && obj.price !== (existing.price ?? null)) obj.priceManual = true;
+    } else {
       if (obj.storeType === SUPERMARKET) {
         const dup = findActiveDuplicate(state.shopping, name, SUPERMARKET);
         if (dup) return alreadyListed(dup.name);
         obj.category = categoryForNew(name, obj.category, state.inventory);
+        const carried = catalogPrice(name);
+        const typed = obj.price;
+        Object.assign(obj, carried);
+        if (typed != null) Object.assign(obj, { price: typed }, obj.barcode ? { priceManual: true } : {});
       }
       obj.addedBy = deviceLabel(); // לזיהוי "מכשיר אחר הוסיף" בהתראות (ראו notifications.js) — לא שדה בטופס
     }

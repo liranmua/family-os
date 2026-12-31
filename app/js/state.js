@@ -19,6 +19,7 @@ export const state = {
   weeklyBlocks: [],
   inventory: [], // "מלאי כללי" — קטלוג שמות לתוספת מהירה, לא מעקב כמויות (Family_OS_Shopping_Inventory_Brief.md)
   finance: { ...FINANCE_DEFAULT },
+  shopPrices: null, // meta/shopPrices — הגדרות מחירי הסופר (Family_OS_Chain_Prices_Brief.md)
   sync: { ready: false, fromCache: true, pending: false, migration: null },
 };
 
@@ -106,6 +107,12 @@ export async function loadState() {
       _onChange();
     })
   );
+  _unsubs.push(
+    cloud.listenMeta("shopPrices", (val) => {
+      state.shopPrices = val;
+      _onChange();
+    })
+  );
 }
 
 async function seedFresh() {
@@ -167,6 +174,16 @@ export async function remove(entity, id) {
     await cloud.removeDoc(name, id);
   } catch (e) {
     console.warn("cloud removeDoc failed:", name, e);
+  }
+}
+
+export async function saveShopPrices(partial) {
+  state.shopPrices = { ...(state.shopPrices || {}), ...partial };
+  _onChange();
+  try {
+    await cloud.mergeMeta("shopPrices", partial);
+  } catch (e) {
+    console.warn("cloud mergeMeta(shopPrices) failed:", e);
   }
 }
 

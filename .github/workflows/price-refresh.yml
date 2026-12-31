@@ -1,0 +1,35 @@
+name: Supermarket price refresh
+
+# Family_OS_Chain_Prices_Brief.md. רוב ההרצות: קריאה אחת של meta/shopPrices ויציאה.
+# ה-schedule של GitHub מתעכב בשעות, ולכן אותה בדיקה רצה גם כצעד ב-push-check.yml (כל 5 דקות).
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "חישוב בלבד, בלי כתיבה ל-Firestore"
+        type: boolean
+        default: false
+
+concurrency:
+  group: family-os-prices
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: node scripts/price-refresh.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
+          PRICES_DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
