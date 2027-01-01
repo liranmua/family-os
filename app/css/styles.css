@@ -665,6 +665,10 @@ html[dir="ltr"] .mk-range-dot { transform: translateX(-50%); }
 .fa-line-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .fa-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fa-tag.fa-stale { background: rgba(217,142,4,.16); color: #6B4C00; white-space: nowrap; }
+.fa-writes { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.fa-writes button { flex: 1; min-height: 44px; }
+.fa-line-end { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.fa-small { min-height: 40px; min-width: 40px; white-space: nowrap; }
 .fa-notice { background: rgba(47,158,88,.13); color: #1f6b3b; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 10px; }
 .fa-balance { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; background: var(--bg-card); border: 1px solid #E5E2DB; border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; box-shadow: 0 4px 12px rgba(0,0,0,.06); }
 .fa-balance.fa-three { position: static; grid-template-columns: repeat(3, minmax(0, 1fr)); }

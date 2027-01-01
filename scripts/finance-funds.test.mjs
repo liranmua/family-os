@@ -151,3 +151,141 @@ test("סף ההתיישנות: בדיוק בסף עדיין עדכני; תדיר
   assert.equal(at(36)[0].stale, true);
   assert.equal(at(1)[1].stale, false);
 });
+
+// ---- כתיבה (שלב 3) — מול הגיליון המדומה בלבד ----
+const MOVES = "תנועות כסף", UPDATES = "עדכונים תקופתיים", PLACES = "מקומות וייעודים", LOG = "יומן שינויים";
+const april = M.serialOfDate(2026, 3, 20);
+const newMove = (patch = {}) => ({ serial: april, from: 'עו"ש', to: "קופה - טלסקופ", amount: 123, purpose: "טלסקופ", status: "בוצע", note: "", ...patch });
+
+function writer() {
+  const fake = createFakeSheets();
+  const client = createFinanceClient({ getSheetId: () => "fake", fetchImpl: fake.fetch, getToken: async () => "t", invalidateToken() {}, now: () => new Date(2026, 3, 20, 12) });
+  return { fake, client, posts: () => fake.calls.filter((c) => c.method === "POST"), log: () => fake.tabs[LOG].slice(1) };
+}
+const planned = async (client, to) => (await client.load()).data.transfers.rows.find((r) => r.status === "מתוכנן" && r.to === to);
+// הגיליון המדומה לא מחשב נוסחאות: כאן "הגיליון" מעדכן יתרה ברגע הכתיבה.
+const sheetRecalculates = (fake, balance) => { fake.hook = (req) => { if (req.method === "POST" && req.url.includes(MOVES)) fake.tabs[PLACES][5][9] = balance; return null; }; };
+
+test("העברה: שורה חדשה ב-RAW עם תאריך סריאלי, ורישום ביומן", async () => {
+  const { fake, client, posts, log } = writer();
+  sheetRecalculates(fake, 1480);
+  const res = await client.addTransfer({ transfer: newMove({ note: "  בדיקה  " }) });
+  assert.deepEqual([res.status, res.logFailed, res.uncounted], ["ok", false, []]);
+  assert.deepEqual(fake.tabs[MOVES].at(-1), [april, 'עו"ש', "קופה - טלסקופ", 123, "טלסקופ", "בוצע", "בדיקה"]);
+  assert.ok(posts()[0].url.includes("valueInputOption=RAW"));
+  assert.equal(log().length, 1);
+  assert.deepEqual(log()[0].slice(1, 3), ["העברה", MOVES]);
+});
+
+test("העברה 'בוצע' כשהיתרה בגיליון לא זזה: מדווחת הקופה; 'מתוכנן' לא נבדקת", async () => {
+  const done = writer();
+  assert.deepEqual((await done.client.addTransfer({ transfer: newMove() })).uncounted, ["קופה - טלסקופ"]);
+  assert.equal(done.fake.tabs[PLACES][5][9], 1357); // לא מחשבים יתרה בעצמנו
+  const future = writer();
+  assert.deepEqual((await future.client.addTransfer({ transfer: newMove({ status: "מתוכנן" }) })).uncounted, []);
+});
+
+test("העברה לא תקינה: לא נכתב כלום", async () => {
+  const bad = [
+    { to: 'עו"ש' }, { from: "מקום שלא קיים" }, { to: "" }, { amount: 0 }, { amount: -5 }, { amount: null },
+    { purpose: "ייעוד אחר" }, { status: "אולי" }, { serial: null }, { note: "א".repeat(201) },
+  ];
+  for (const patch of bad) {
+    const { client, posts } = writer();
+    const res = await client.addTransfer({ transfer: newMove(patch) });
+    assert.equal(res.status, "invalid", JSON.stringify(patch));
+    assert.equal(posts().length, 0);
+  }
+});
+
+test("תנועה זהה כבר קיימת: לא נכתב בלי אישור", async () => {
+  const { client, posts } = writer();
+  await client.addTransfer({ transfer: newMove() });
+  const before = posts().length;
+  const res = await client.addTransfer({ transfer: newMove() });
+  assert.deepEqual([res.status, res.existingStatus], ["exists", "בוצע"]);
+  assert.equal(posts().length, before);
+  assert.equal((await client.addTransfer({ transfer: newMove(), allowDuplicate: true })).status, "ok");
+});
+
+test("סימון בוצע: משתנה רק תא הסטטוס, ונרשם ביומן", async () => {
+  const { fake, client, posts, log } = writer();
+  const row = await planned(client, "קופה - טלסקופ");
+  const before = fake.tabs[MOVES].map((r) => [...r]);
+  assert.equal((await client.markTransferDone(row)).status, "ok");
+  assert.deepEqual(posts()[0].body.data, [{ range: `'${MOVES}'!F${row.row}`, values: [["בוצע"]] }]);
+  before[row.row - 1][5] = "בוצע";
+  assert.deepEqual(fake.tabs[MOVES], before);
+  assert.deepEqual(log()[0].slice(1, 4), ["סימון בוצע", MOVES, `F${row.row}`]);
+});
+
+test("סימון בוצע: שורה שזזה נמצאת לפי התוכן; שורה שהשתנתה או כבר סומנה — לא כותבים", async () => {
+  const moved = writer();
+  const row = await planned(moved.client, "קופה - טלסקופ");
+  moved.fake.tabs[MOVES].splice(4, 0, [april, 'עו"ש', "ביניים (מעבר)", 9, "שונות", "בוצע", ""]);
+  assert.equal((await moved.client.markTransferDone(row)).status, "ok");
+  assert.equal(moved.fake.tabs[MOVES][row.row][5], "בוצע"); // שורה אחת למטה
+
+  for (const change of [(r) => { r[3] = 999; }, (r) => { r[5] = "בוצע"; }]) {
+    const { fake, client, posts } = writer();
+    const seenRow = await planned(client, "קופה - טלסקופ");
+    change(fake.tabs[MOVES][seenRow.row - 1]);
+    assert.equal((await client.markTransferDone(seenRow)).status, "conflict");
+    assert.equal(posts().length, 0);
+  }
+
+  const twins = writer();
+  const one = await planned(twins.client, "קופה - טלסקופ");
+  const copy = [...twins.fake.tabs[MOVES][one.row - 1]];
+  twins.fake.tabs[MOVES].splice(4, 0, [...copy], []); // שתי זהות, ושתיהן זזו ממקומן
+  assert.equal((await twins.client.markTransferDone(one)).status, "conflict");
+});
+
+test("עדכון יתרה: שורה חדשה בלי ייעוד וטווח, והערך הקודם ביומן", async () => {
+  const { fake, client, posts, log } = writer();
+  const res = await client.addBalanceUpdate({ serial: april, item: "פנקס לדוגמה א", value: -50, note: "" });
+  assert.equal(res.status, "ok");
+  assert.deepEqual(posts()[0].body.values, [[april, "יתרה", "פנקס לדוגמה א", -50, null, null, "אפליקציה", null]]);
+  assert.deepEqual(log()[0].slice(6), [3119, -50]);
+  assert.equal(M.lastBalance((await client.load()).data.updates.rows, "פנקס לדוגמה א").value, -50);
+});
+
+test("עדכון יתרה: יעד, פריט לא מוכר או סכום ריק — לא נכתב", async () => {
+  for (const patch of [{ item: "יעד: טלסקופ" }, { item: "משהו" }, { value: null }, { serial: null }]) {
+    const { client, posts } = writer();
+    const res = await client.addBalanceUpdate({ serial: april, item: "קרן בדויה", value: 5, note: "", ...patch });
+    assert.equal(res.status, "invalid", JSON.stringify(patch));
+    assert.equal(posts().length, 0);
+  }
+});
+
+test("כשלים: רשת, הרשאה, מבנה, ויומן שנכשל", async () => {
+  const net = writer();
+  net.fake.hook = (req) => (req.method === "POST" && req.url.includes(MOVES) ? "throw" : null);
+  assert.equal((await net.client.addTransfer({ transfer: newMove() })).status, "unknown");
+
+  const forbidden = writer();
+  forbidden.fake.hook = (req) => (req.method === "POST" ? { status: 403 } : null);
+  const res = await forbidden.client.addBalanceUpdate({ serial: april, item: "קרן בדויה", value: 5, note: "" });
+  assert.deepEqual([res.status, res.httpStatus], ["error", 403]);
+
+  const broken = writer();
+  broken.fake.tabs[MOVES][3][5] = "מצב";
+  assert.equal((await broken.client.addTransfer({ transfer: newMove() })).status, "structure");
+  assert.equal(broken.posts().length, 0);
+
+  const noLog = writer();
+  noLog.fake.hook = (req) => (req.method === "POST" && req.url.includes(LOG) ? { status: 500 } : null);
+  const ok = await noLog.client.addTransfer({ transfer: newMove() });
+  assert.deepEqual([ok.status, ok.logFailed], ["ok", true]);
+});
+
+test("אף כתיבה לא מוחקת שורות", async () => {
+  const { fake, client, posts } = writer();
+  await client.addTransfer({ transfer: newMove() });
+  await client.markTransferDone(await planned(client, "קופה - טלסקופ"));
+  await client.addBalanceUpdate({ serial: april, item: "קרן בדויה", value: 5, note: "" });
+  assert.ok(posts().length >= 6);
+  assert.ok(posts().every((c) => !c.body.requests));
+  assert.ok(!fake.calls.some((c) => c.url.includes("חסכונות'!")));
+});

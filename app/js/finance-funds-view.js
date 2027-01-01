@@ -8,7 +8,7 @@ import {
 
 const structure = (title) => `<div class="fa-alert">המבנה של הגיליון השתנה — לא נקראה הלשונית "${esc(title)}".</div>`;
 
-export function fundsView(data, { ils, card, empty, today = new Date() }) {
+export function fundsView(data, { ils, card, empty, act, today = new Date() }) {
   const lists = data.lists;
   if (!lists) return structure(TABS.lists.title);
   const moves = data.transfers?.rows || null; // null: לא ידוע, ולכן לא מציגים מתוכנן כאפס
@@ -32,9 +32,13 @@ export function fundsView(data, { ils, card, empty, today = new Date() }) {
     <b class="fa-amount">${ils(f.balance)}</b></div>`;
   const funds = card(`<span>🏦 הקופות</span>`, summary.funds.map(fundRow).join("") || empty("אין מקומות מסוג קופה בגיליון."));
 
-  return hero + matchLine(summary, data, moves, ils) + missing + (moves ? "" : structure(TABS.transfers.title)) +
-    funds + (moves ? interimCard(lists, moves, { ils, card }) + transferCards(moves, { ils, card, empty }) : "") +
-    freshnessCard(lists, data.updates?.rows || null, today, { card, empty });
+  const buttons = [
+    moves ? `<button type="button" class="btn-primary" ${act("transfer-new")}>+ העברת כסף</button>` : "",
+    data.updates ? `<button type="button" class="icon-edit-btn" ${act("balance-new")}>+ עדכון יתרה</button>` : "",
+  ].join("");
+  return hero + (buttons ? `<div class="fa-writes">${buttons}</div>` : "") + matchLine(summary, data, moves, ils) + missing + (moves ? "" : structure(TABS.transfers.title)) +
+    funds + (moves ? interimCard(lists, moves, { ils, card }) + transferCards(moves, { ils, card, empty, act }) : "") +
+    freshnessCard(lists, data.updates?.rows || null, today, { card, empty, act });
 }
 
 function matchLine(summary, data, moves, ils) {
@@ -63,17 +67,18 @@ function interimCard(lists, moves, { ils, card }) {
   return card(`<span>⏳ בחשבון הביניים</span><b>${ils(total)}</b>`, `<div class="mk-sub">כסף שמחכה להעברה לקופה</div>${rows.map(row).join("")}`);
 }
 
-function transferCards(moves, { ils, card, empty }) {
+function transferCards(moves, { ils, card, empty, act }) {
   const views = transferViews(moves);
-  const row = (t) => `<div class="fa-line">
+  const row = (t, action = "") => `<div class="fa-line">
     <div class="fa-line-main"><span><bdi>${esc(t.from)}</bdi> ← <bdi>${esc(t.to)}</bdi></span>
       <span class="mk-sub">${[dmyOfSerial(t.serial), esc(t.purpose), esc(t.status)].filter(Boolean).join(" · ")}</span></div>
-    <b class="fa-amount">${ils(t.amount)}</b></div>`;
-  return (views.planned.length ? card(`<span>🗓️ תנועות מתוכננות</span>`, views.planned.map(row).join("")) : "") +
-    card(`<span>↔️ תנועות אחרונות</span>`, views.recent.map(row).join("") || empty("אין תנועות."));
+    <div class="fa-line-end"><b class="fa-amount">${ils(t.amount)}</b>${action}</div></div>`;
+  const doneButton = (t) => `<button type="button" class="icon-edit-btn fa-small" ${act("transfer-done", { row: t.row })}>✓ בוצע</button>`;
+  return (views.planned.length ? card(`<span>🗓️ תנועות מתוכננות</span>`, views.planned.map((t) => row(t, doneButton(t))).join("")) : "") +
+    card(`<span>↔️ תנועות אחרונות</span>`, views.recent.map((t) => row(t)).join("") || empty("אין תנועות."));
 }
 
-function freshnessCard(lists, updates, today, { card, empty }) {
+function freshnessCard(lists, updates, today, { card, empty, act }) {
   const title = `<span>🕒 מתי עודכנה כל יתרה</span>`;
   if (!updates) return card(title, structure(TABS.updates.title));
   const todaySerial = serialOfDate(today.getFullYear(), today.getMonth(), today.getDate());
@@ -83,6 +88,7 @@ function freshnessCard(lists, updates, today, { card, empty }) {
   const stale = items.filter((x) => x.stale).length;
   const row = (x) => `<div class="fa-line">
     <div class="fa-line-main"><span>${esc(x.name)}</span><span class="mk-sub">${[esc(x.frequency), x.last === null ? "לא עודכן" : `עודכן ${dmyOfSerial(x.last)}`].filter(Boolean).join(" · ")}</span></div>
-    ${x.stale ? `<span class="fa-tag fa-stale">לא עדכני</span>` : `<span class="mk-sub">✓</span>`}</div>`;
+    <div class="fa-line-end">${x.stale ? `<span class="fa-tag fa-stale">לא עדכני</span>` : `<span class="mk-sub">✓</span>`}
+      <button type="button" class="icon-edit-btn fa-small" ${act("balance-new", { item: x.name })} aria-label="עדכון יתרה: ${esc(x.name)}">✏️</button></div></div>`;
   return card(`${title}${stale ? `<span class="fa-tag fa-stale">${stale} לעדכון</span>` : ""}`, items.map(row).join("") || empty("אין פריטים לעדכון."));
 }

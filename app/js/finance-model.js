@@ -637,10 +637,54 @@ export function transferViews(transfers, count = RECENT_TRANSFERS) {
   return { planned, recent };
 }
 
+// ---- כתיבה: בדיקות ואיתור שורה ----
+export const isFundPlace = (lists, name) => lists.places.some((p) => norm(p.name) === norm(name) && norm(p.type) === PLACE_KIND.fund);
+export const accountPlace = (lists) => lists.places.find((p) => norm(p.type) === PLACE_KIND.account)?.name || "";
+// פריטים שיש להם יתרה לעדכן (בלי יעדים).
+export const balanceItems = (lists) => lists.periodic.filter((p) => norm(p.range) !== "יעד" && !/^יעד\s*:/.test(p.name));
+
+const listed = (list, value) => list.some((x) => norm(x) === norm(value));
+const validSerial = (serial) => num(serial) !== null && serial >= serialOfDate(2000, 0, 1) && serial <= serialOfDate(2100, 11, 31);
+
+// t = {serial, from, to, amount, purpose, status, note}
+export function transferError(lists, t) {
+  const places = lists.places.map((p) => p.name);
+  if (!validSerial(t.serial)) return "תאריך לא תקין";
+  if (!listed(places, t.from)) return "צריך לבחור מאיפה (מ־)";
+  if (!listed(places, t.to)) return "צריך לבחור לאן (אל־)";
+  if (norm(t.from) === norm(t.to)) return "מ־ ואל־ צריכים להיות שונים";
+  if (!listed(lists.purposes, t.purpose)) return "צריך לבחור ייעוד מהרשימה";
+  if (!listed(lists.statuses, t.status) || !Object.values(STATUS).includes(t.status)) return "סטטוס לא תקין";
+  if (num(t.amount) === null || t.amount <= 0 || t.amount > AMOUNT_MAX) return "הסכום צריך להיות גדול מ-0";
+  return noteError(t.note);
+}
+
+// u = {serial, item, value, note}. יתרה יכולה להיות שלילית (משיכת יתר).
+export function balanceError(lists, u) {
+  if (!validSerial(u.serial)) return "תאריך לא תקין";
+  if (!listed(balanceItems(lists).map((p) => p.name), u.item)) return "צריך לבחור פריט מהרשימה";
+  if (num(u.value) === null || Math.abs(u.value) > AMOUNT_MAX) return "סכום לא תקין";
+  return noteError(u.note);
+}
+
+// אותה תנועה לפי התוכן (בלי סטטוס והערה).
+export const sameTransfer = (a, b) => a.serial === b.serial && norm(a.from) === norm(b.from) && norm(a.to) === norm(b.to)
+  && a.amount === b.amount && norm(a.purpose) === norm(b.purpose);
+// התנועה המתוכננת שהמשתמש ראה: באותה שורה, ואם זזה — רק אם יש בדיוק אחת כזו.
+export function findPlanned(rows, expected) {
+  const open = rows.filter((r) => norm(r.status) === STATUS.planned && sameTransfer(r, expected));
+  return open.find((r) => r.row === expected.row) || (open.length === 1 ? open[0] : null);
+}
+
+// העדכון האחרון של יתרת הפריט (לפי תאריך, ואז לפי שורה).
+export function lastBalance(updates, item) {
+  return updates.filter((u) => norm(u.kind) === UPDATE_KIND.balance && norm(u.item) === norm(item) && u.serial !== null)
+    .sort(newestFirst)[0] || null;
+}
+
 // מתי עודכנה כל יתרה לאחרונה. יעדים לא נכללים. תדירות לא מוכרת ("כשמשתנה") לא מתיישנת.
 export function balanceFreshness(lists, updates, todaySerial) {
-  return lists.periodic
-    .filter((p) => norm(p.range) !== "יעד" && !/^יעד\s*:/.test(p.name))
+  return balanceItems(lists)
     .map((p) => {
       const dates = updates.filter((u) => norm(u.kind) === UPDATE_KIND.balance && norm(u.item) === norm(p.name) && u.serial !== null).map((u) => u.serial);
       const last = dates.length ? Math.max(...dates) : null;

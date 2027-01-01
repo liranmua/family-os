@@ -9,6 +9,7 @@ import {
   TABS, rangeOf, EXTRA_HEADER_ROW, APP_SOURCE, TYPE, EXTRA_KIND,
   parseItems, parseRecords, parseExtra, parsePlaces, parseLog, parseYearView,
   parseLists, parseTransfers, parseUpdates, parseStatusFunds,
+  STATUS, UPDATE_KIND, isFundPlace, transferError, balanceError, sameTransfer, findPlanned, lastBalance,
   buildModel, recordsOf, fixedRowFor, amountError, noteError, validMonth, labelError,
   serialOfMonth, monthLabel, sheetSerialNow, colLetter, dmyOfSerial,
 } from "./finance-model.js";
@@ -376,6 +377,90 @@ export function createFinanceClient({ getSheetId, fetchImpl, getToken, invalidat
     });
   }
 
+  // ---- קופות: העברה, סימון "בוצע", עדכון יתרה. בלי מחיקה ----
+  // היתרה של קופה מחושבת בגיליון: קוראים שוב אחרי הכתיבה, ומחזירים את הקופות שהיתרה שלהן לא זזה. לא מחשבים בעצמנו.
+  async function uncountedFunds(before, names) {
+    try {
+      const { lists } = await readTabs(["lists"]);
+      if (!lists) return [];
+      const balance = (l, name) => l.places.find((p) => p.name === name)?.balance ?? null;
+      return names.filter((n) => isFundPlace(before, n) && balance(before, n) !== null && balance(before, n) === balance(lists, n));
+    } catch (_) {
+      return []; // הכתיבה הצליחה; הטעינה שאחריה תציג את מה שיש
+    }
+  }
+  const moveText = (t) => `${t.from} ← ${t.to}`;
+  const monthOfDate = (serial) => dmyOfSerial(serial).slice(3);
+
+  // transfer = {serial, from, to, amount, purpose, status, note}
+  function addTransfer({ transfer, allowDuplicate = false }) {
+    return run(async () => {
+      const data = await fresh(["transfers", "lists"]);
+      const t = { ...transfer, note: String(transfer.note || "").trim() };
+      const bad = transferError(data.lists, t);
+      if (bad) fail("invalid", { reason: bad });
+      const twin = data.transfers.rows.find((r) => sameTransfer(r, t));
+      if (twin && !allowDuplicate) fail("exists", { existingStatus: twin.status });
+
+      const { cols, headerRow } = data.transfers;
+      const row = Array(Math.max(...Object.values(cols)) + 1).fill(null);
+      row[cols.date] = t.serial;
+      row[cols.from] = t.from;
+      row[cols.to] = t.to;
+      row[cols.amount] = t.amount;
+      row[cols.purpose] = t.purpose;
+      row[cols.status] = t.status;
+      row[cols.note] = t.note || null;
+      const res = await append(TABS.transfers, `A${headerRow}`, [row]);
+      const at = rowFromRange(res.updates?.updatedRange);
+      const uncounted = t.status === STATUS.done ? await uncountedFunds(data.lists, [t.from, t.to]) : [];
+      return done(data.log, [{
+        action: "העברה", tab: TABS.transfers, cell: at ? `${colLetter(cols.amount)}${at}` : "", item: moveText(t), month: monthOfDate(t.serial),
+        before: "", after: [t.amount, t.purpose, t.status, t.note].filter(Boolean).join(" | "),
+      }], { uncounted });
+    });
+  }
+
+  // expected = השורה המתוכננת כפי שהמשתמש ראה אותה. משתנה רק תא הסטטוס.
+  function markTransferDone(expected) {
+    return run(async () => {
+      const data = await fresh(["transfers", "lists"]);
+      if (!data.lists.statuses.includes(STATUS.done)) fail("structure", { part: TABS.lists.title });
+      const row = findPlanned(data.transfers.rows, expected);
+      if (!row) fail("conflict", {});
+      const cell = `${colLetter(data.transfers.cols.status)}${row.row}`;
+      await writeCells([{ range: rangeOf(TABS.transfers, cell), values: [[STATUS.done]] }]);
+      const uncounted = await uncountedFunds(data.lists, [row.from, row.to]);
+      return done(data.log, [{ action: "סימון בוצע", tab: TABS.transfers, cell, item: moveText(row), month: monthOfDate(row.serial), before: STATUS.planned, after: STATUS.done }], { uncounted });
+    });
+  }
+
+  // update = {serial, item, value, note}. עמודות ייעוד וטווח לא נכתבות (null): הגיליון ממלא אותן בנוסחה.
+  function addBalanceUpdate(update) {
+    return run(async () => {
+      const data = await fresh(["updates", "lists"]);
+      const u = { ...update, note: String(update.note || "").trim() };
+      const bad = balanceError(data.lists, u);
+      if (bad) fail("invalid", { reason: bad });
+      const previous = lastBalance(data.updates.rows, u.item);
+
+      const { cols, headerRow } = data.updates;
+      const row = Array(Math.max(...Object.values(cols)) + 1).fill(null);
+      row[cols.date] = u.serial;
+      row[cols.kind] = UPDATE_KIND.balance;
+      row[cols.item] = u.item;
+      row[cols.value] = u.value;
+      row[cols.source] = APP_SOURCE;
+      row[cols.note] = u.note || null;
+      const res = await append(TABS.updates, `A${headerRow}`, [row]);
+      const at = rowFromRange(res.updates?.updatedRange);
+      return done(data.log, [{
+        action: "עדכון יתרה", tab: TABS.updates, cell: at ? `${colLetter(cols.value)}${at}` : "", item: u.item, month: monthOfDate(u.serial),
+        before: previous?.value ?? "", after: logValue(u.value, u.note),
+      }]);
+    });
+  }
+
   // ---- טעינה למסך ----
   async function load() {
     return run(async () => {
@@ -385,5 +470,5 @@ export function createFinanceClient({ getSheetId, fetchImpl, getToken, invalidat
     });
   }
 
-  return { load, saveRecords, deleteRecord, setFixed, saveExtra, deleteExtra };
+  return { load, saveRecords, deleteRecord, setFixed, saveExtra, deleteExtra, addTransfer, markTransferDone, addBalanceUpdate };
 }

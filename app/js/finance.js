@@ -19,6 +19,7 @@ import {
   buildModel, monthSummary, previousAverage, cardAlerts, lastMonths, yearSummary, yearComparison, compareWithYearView,
   recordsOf, fixedRowFor, cell, isActive, parseAmount, amountError, noteError, labelError,
   monthIndex, yearOf, monthOf, monthLabel, serialOfIso, serialOfMonth, isoOfSerial, dmyOfSerial,
+  STATUS, isFundPlace, accountPlace, balanceItems, fundPurpose, transferError, balanceError, findPlanned, lastBalance,
 } from "./finance-model.js";
 
 export const canSeeBudget = () => isBudgetUser(currentUser());
@@ -386,7 +387,7 @@ export function renderBudget() {
     const tab = ui.view === "month" ? ui.back : ui.view;
     const sheetUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(getBudgetSheetId() || "")}/edit`;
     // "קופות" לא תלוי בלשוניות הפריטים והרשומות; שאר התצוגות כן.
-    const content = ui.view === "funds" ? fundsView(st.data, { ils, card, empty })
+    const content = ui.view === "funds" ? fundsView(st.data, { ils, card, empty, act })
       : !model ? `<div class="fa-alert">המבנה של הגיליון השתנה — לא נקראה הלשונית "${esc(!st.data.items ? TABS.items.title : TABS.records.title)}".</div>`
       : ui.view === "entry" ? entry(model) : ui.view === "years" ? years(model) : ui.view === "month" ? monthView(model) : overview(model);
     html = `<div class="mk-statusbar">
@@ -438,6 +439,9 @@ function onClick(e) {
     case "record-new": return openRecord({ mi, item: "" });
     case "cell": return openCell(d.item, mi);
     case "extra-new": return openExtra(null, mi);
+    case "transfer-new": return openTransfer();
+    case "transfer-done": return openDone(Number(d.row));
+    case "balance-new": return openBalance(d.item || "");
     case "extra-edit": return openExtra(st.model.extras.find((x) => x.row === Number(d.row)));
   }
 }
@@ -461,8 +465,10 @@ function onChange(e) {
 function message(res) {
   const http = res.httpStatus;
   const texts = {
-    conflict: "הערך בגיליון השתנה בינתיים — לא כתבתי.",
-    exists: "כבר נוספה בינתיים רשומה לאותו פריט וחודש — לא כתבתי.",
+    conflict: ui.sheet?.kind === "done" ? "התנועה השתנתה בגיליון, או שכבר סומנה — לא כתבתי." : "הערך בגיליון השתנה בינתיים — לא כתבתי.",
+    exists: ui.sheet?.kind === "transfer"
+      ? `כבר יש בגיליון תנועה זהה (תאריך, מ־, אל־, סכום וייעוד) בסטטוס "${res.existingStatus || ""}" — לא כתבתי.`
+      : "כבר נוספה בינתיים רשומה לאותו פריט וחודש — לא כתבתי.",
     notFound: "הרשומה לא נמצאה בגיליון (נמחקה?) — לא כתבתי.",
     duplicate: "המזהה מופיע בגיליון יותר מפעם אחת — לא כתבתי. צריך לתקן בגיליון.",
     structure: `המבנה של הגיליון השתנה (${res.part || ""}) — לא כתבתי.`,
@@ -556,6 +562,104 @@ function closeSheet() {
   renderSheet();
 }
 
+// ---- קופות: העברה, סימון "בוצע", עדכון יתרה ----
+const todayIso = () => new Date(now().getTime() - now().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+function openFundSheet(sheet) {
+  ui.sheet = { amount: "", note: "", error: "", choose: false, ...sheet };
+  ui.notice = null;
+  renderBudget();
+  renderSheet(true);
+}
+function openTransfer() {
+  const lists = st.data?.lists;
+  if (!lists || !st.data.transfers) return;
+  openFundSheet({ kind: "transfer", from: accountPlace(lists), to: "", purpose: "", purposeChosen: false, status: STATUS.done, date: todayIso() });
+}
+function openDone(row) {
+  const t = st.data?.transfers?.rows.find((r) => r.row === row);
+  if (t) openFundSheet({ kind: "done", row: t });
+}
+function openBalance(item) {
+  const lists = st.data?.lists;
+  if (!lists || !st.data.updates) return;
+  openFundSheet({ kind: "balance", item: balanceItems(lists).some((p) => p.name === item) ? item : "", date: todayIso() });
+}
+
+const options = (list, selected, placeholder) =>
+  `<option value="" ${selected ? "" : "selected"} disabled>${placeholder}</option>${list.map((x) => `<option value="${esc(x)}" ${x === selected ? "selected" : ""}>${esc(x)}</option>`).join("")}`;
+const dateField = (sh) => field("תאריך", `<input type="date" data-sh="date" min="2000-01-01" max="2100-12-31" value="${esc(sh.date)}">`);
+const amountField = (label, sh) => field(label, `<input class="fa-amount" type="text" inputmode="decimal" dir="ltr" autocomplete="off" data-sh="amount" value="${esc(sh.amount)}">`);
+const noteField = (sh) => field("הערה", `<input type="text" maxlength="200" autocomplete="off" data-sh="note" value="${esc(sh.note)}">`);
+const errorLine = (sh) => (sh.error ? `<div class="field-error" role="alert">${esc(sh.error)}</div>` : "");
+const actions = (main, action = "save") =>
+  `<div class="fa-sheet-actions"><button type="button" class="btn-primary" data-sh-act="${action}" ${ui.saving ? "disabled" : ""}>${ui.saving ? "שומר…" : main}</button><button type="button" class="icon-edit-btn" data-sh-act="cancel">ביטול</button></div>`;
+
+function transferSheet(sh) {
+  const lists = st.data.lists;
+  const places = lists.places.map((p) => p.name);
+  const statuses = Object.values(STATUS).filter((s) => lists.statuses.includes(s));
+  return `<h2>העברת כסף</h2>
+    <div class="fa-sheet-two">
+      ${field("מ־", `<select data-sh="from">${options(places, sh.from, "בחרו")}</select>`)}
+      ${field("אל־", `<select data-sh="to">${options(places, sh.to, "בחרו")}</select>`)}
+    </div>
+    ${amountField("סכום", sh)}
+    <div class="fa-sheet-two">
+      ${field("ייעוד", `<select data-sh="purpose">${options(lists.purposes, sh.purpose, "בחרו ייעוד")}</select>`)}
+      ${dateField(sh)}
+    </div>
+    <div class="fa-radios">${statuses.map((s) => radio("status", s, sh.status, esc(s))).join("")}</div>
+    ${noteField(sh)}
+    <div class="fa-prev">נרשם כתנועה בגיליון. אין מחיקה מהאפליקציה: טעות מתקנים בתנועה הפוכה או בגיליון.</div>
+    ${errorLine(sh)}
+    ${sh.choose ? actions("להוסיף בכל זאת", "add") : actions("שמירה")}`;
+}
+
+function doneSheet(sh) {
+  const t = sh.row;
+  return `<h2>לסמן כ"בוצע"?</h2>
+    <p><bdi>${esc(t.from)}</bdi> ← <bdi>${esc(t.to)}</bdi> · <b>${ils(t.amount)}</b></p>
+    <div class="mk-sub">${[dmyOfSerial(t.serial), esc(t.purpose)].filter(Boolean).join(" · ")}</div>
+    <div class="fa-prev">בגיליון ישתנה רק תא הסטטוס. אין ביטול מהאפליקציה.</div>
+    ${errorLine(sh)}
+    ${actions("כן, בוצע")}`;
+}
+
+function balanceSheet(sh) {
+  const names = balanceItems(st.data.lists).map((p) => p.name);
+  const previous = sh.item ? lastBalance(st.data.updates.rows, sh.item) : null;
+  return `<h2>עדכון יתרה</h2>
+    ${field("פריט", `<select data-sh="item">${options(names, sh.item, "בחרו פריט")}</select>`)}
+    ${previous ? `<div class="fa-prev">עדכון אחרון: ${ils(previous.value)} ב-${dmyOfSerial(previous.serial)}</div>` : ""}
+    ${amountField("יתרה", sh)}
+    ${dateField(sh)}
+    ${noteField(sh)}
+    ${errorLine(sh)}
+    ${actions("שמירה")}`;
+}
+
+function saveFundSheet(action) {
+  const sh = ui.sheet;
+  if (sh.kind === "done") {
+    // כבר לא ברשימה המתוכננת (נמחקה או סומנה בינתיים) — הבדיקה מול הגיליון תסרב.
+    const expected = findPlanned(st.data.transfers?.rows || [], sh.row) || sh.row;
+    return void write(() => client.markTransferDone(expected), "סומן כבוצע.");
+  }
+  const amount = parseAmount(sh.amount);
+  const serial = serialOfIso(sh.date);
+  if (sh.kind === "transfer") {
+    const transfer = { serial, from: sh.from, to: sh.to, amount, purpose: sh.purpose, status: sh.status, note: sh.note.trim() };
+    const bad = transferError(st.data.lists, transfer);
+    if (bad) return sheetError(bad);
+    return void write(() => client.addTransfer({ transfer, allowDuplicate: action === "add" }), "התנועה נרשמה בגיליון.");
+  }
+  const update = { serial, item: sh.item, value: amount, note: sh.note.trim() };
+  const bad = balanceError(st.data.lists, update);
+  if (bad) return sheetError(bad);
+  write(() => client.addBalanceUpdate(update), "היתרה נרשמה בגיליון.");
+}
+
 const field = (label, html) => `<label class="fa-sheet-field"><span>${label}</span>${html}</label>`;
 const radio = (name, value, current, label) => `<label class="fa-radio"><input type="radio" name="${name}" value="${value}" data-sh="${name}" ${current === value ? "checked" : ""}> ${label}</label>`;
 
@@ -623,8 +727,11 @@ function renderSheet(opening = false) {
   const host = document.getElementById("financeSheet");
   if (!host) return;
   const sh = ui.sheet;
-  if (!sh || !st.model || !canSeeBudget()) { host.hidden = true; host.innerHTML = ""; return; }
-  host.innerHTML = `<div class="fa-sheet" role="dialog" aria-modal="true" aria-label="עריכה" tabindex="-1">${sh.kind === "record" ? recordSheet(sh) : extraSheet(sh)}</div>`;
+  // לרשומות ולנוספות צריך את המודל; לקופות מספיקות הלשוניות שלהן.
+  const ready = !sh ? false : sh.kind === "record" || sh.kind === "extra" ? !!st.model : !!st.data?.lists;
+  if (!ready || !canSeeBudget()) { host.hidden = true; host.innerHTML = ""; return; }
+  const views = { record: recordSheet, extra: extraSheet, transfer: transferSheet, done: doneSheet, balance: balanceSheet };
+  host.innerHTML = `<div class="fa-sheet" role="dialog" aria-modal="true" aria-label="עריכה" tabindex="-1">${views[sh.kind](sh)}</div>`;
   host.hidden = false;
   host.onclick = onSheetClick;
   host.oninput = onSheetInput;
@@ -643,6 +750,16 @@ function onSheetChange(e) {
   if (key === "mi") sh.mi = Number(v);
   else if (key === "label") { sh.newLabel = v === "__new"; sh.label = sh.newLabel ? "" : v; }
   else sh[key] = v;
+  if (sh.kind === "transfer") {
+    // ייעוד ברירת מחדל לפי הקופה שנבחרה, עד שבוחרים ידנית.
+    if (key === "purpose") sh.purposeChosen = true;
+    else if ((key === "to" || key === "from") && !sh.purposeChosen) {
+      const lists = st.data.lists;
+      const fund = [sh.to, sh.from].find((n) => n && isFundPlace(lists, n));
+      const guess = fund ? fundPurpose(fund, lists.purposes, st.data.transfers?.rows || []) : "";
+      sh.purpose = lists.purposes.includes(guess) ? guess : "";
+    }
+  }
   sh.choose = false;
   sh.error = "";
   if (key !== "date") renderSheet();
@@ -657,7 +774,8 @@ function onSheetClick(e) {
   if (ui.saving) return;
   if (action === "delete-yes") return void write(sh.kind === "record" ? () => client.deleteRecord(sh.record.id, seen(sh.record)) : () => client.deleteExtra(sh.row), "נמחק מהגיליון.");
   if (sh.kind === "record") saveRecordSheet(action);
-  else saveExtraSheet();
+  else if (sh.kind === "extra") saveExtraSheet();
+  else saveFundSheet(action);
 }
 
 function sheetError(text) {
@@ -720,7 +838,8 @@ async function write(op, successText) {
   ui.saving = false;
   if (res.status === "ok") {
     ui.sheet = null;
-    ui.notice = { text: okText(res, successText), err: res.logFailed };
+    const uncounted = res.uncounted?.length ? ` ⚠️ הגיליון עוד לא סופר את התנועה הזו: היתרה לא השתנתה ב${res.uncounted.join(", ")}.` : "";
+    ui.notice = { text: okText(res, successText) + uncounted, err: res.logFailed || !!uncounted };
     renderSheet();
     renderBudget();
     return load();
@@ -737,8 +856,15 @@ async function write(op, successText) {
   ui.sheet.confirmDelete = false;
   if (["conflict", "exists", "notFound"].includes(res.status) || ui.sheet.newLabel || res.fixedSaved) {
     await load();
-    if (mine !== session || !ui.sheet || !st.model) return; // נוקה בינתיים
+    if (mine !== session || !ui.sheet) return; // נוקה בינתיים
     const sh = ui.sheet;
+    if ((sh.kind === "record" || sh.kind === "extra") && !st.model) return;
+    if (sh.kind === "done") {
+      ui.sheet = null;
+      ui.notice = { text: "התנועה השתנתה בגיליון, או שכבר סומנה — לא כתבתי.", err: true };
+      renderSheet();
+      return renderBudget();
+    }
     if (sh.kind === "record" && sh.record) {
       const fresh = st.model.records.find((r) => r.id === sh.record.id) || null;
       const changed = !fresh || fresh.amount !== sh.record.amount || fresh.note !== sh.record.note || fresh.mi !== sh.record.mi || fresh.item !== sh.record.item;
