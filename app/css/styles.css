@@ -729,3 +729,82 @@ button.fa-line { width: 100%; background: none; border: none; border-top: 1px so
 .fa-sheet-actions button { flex: 1; min-height: 48px; }
 .fa-danger { background: var(--danger); }
 .fa-delete { background: none; border: none; color: var(--danger); font-family: inherit; font-size: 14px; min-height: 40px; cursor: pointer; }
+
+/* ---- אזור הקניות: דף בית, הרשימה לשבוע, בחנות (Family_OS_Shopping_Hub_Brief.md) ---- */
+.shop-head { flex-wrap: wrap; }
+.shop-head-extra { margin-inline-start: auto; }
+.home-card-link, .shop-card-title { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: start; }
+
+.shop-card-main { border-inline-start: 5px solid var(--accent-shop); }
+.shop-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.shop-count { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 58px; padding: 6px 2px; background: #FAF9F6; border: 1px solid #EFEBE3; border-radius: 10px; font: inherit; color: var(--text-primary); cursor: pointer; }
+.shop-count b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.shop-count span { font-size: 11.5px; color: var(--text-secondary); }
+.shop-card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.shop-go-btn { flex: 1 1 140px; min-height: 46px; font-size: 15px; }
+.shop-price-total { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.shop-card-note { font-size: 12px; color: var(--text-secondary); margin-top: 3px; overflow-wrap: anywhere; }
+.shop-pending { display: block; min-height: 40px; margin: 8px 0 4px; padding: 6px 14px; border: 1px solid #D9C27A; background: #FFF6D9; color: #6B5300; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.shop-hub-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.shop-card-link { border: 1px solid transparent; font: inherit; color: var(--text-primary); text-align: start; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+.shop-card-link:hover { border-color: var(--accent-shop); }
+.shop-card-link h3 { font-size: 14.5px; font-weight: 700; }
+.shop-card-link span { font-size: 12px; color: var(--text-secondary); }
+
+.segmented[hidden] { display: none; }
+.segmented.seg-wide { display: flex; width: 100%; }
+.segmented.seg-wide button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 6px 6px; }
+.shop-stores { margin-bottom: 10px; }
+.seg-count { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 0 6px; background: rgba(154,160,166,.25); }
+button[aria-pressed="true"] .seg-count { background: rgba(255,255,255,.25); }
+
+.cart-progress { flex-basis: 100%; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.sl-group { background: var(--bg-card); border-radius: var(--radius); box-shadow: 0 1px 3px rgba(0,0,0,.06); margin-bottom: 8px; overflow: hidden; }
+.sl-cat { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px 12px; background: #FAFAF8; border: none; font: inherit; font-size: 12px; font-weight: 700; color: var(--text-secondary); text-align: start; cursor: pointer; }
+.sl-cat .cat-count { margin-inline-start: auto; }
+.sl-cat.open .cat-arrow { transform: rotate(90deg); }
+.sl-row { border-top: 1px solid #f0eee9; padding: 8px 10px; cursor: pointer; }
+.sl-edit { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name price" "qty actions" "detail detail"; gap: 6px 8px; align-items: center; }
+.sl-name { grid-area: name; font-size: 14px; overflow-wrap: anywhere; }
+.sl-price { grid-area: price; justify-self: end; }
+.sl-qty { grid-area: qty; min-width: 0; }
+.sl-actions { grid-area: actions; display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.sl-actions button { min-height: 40px; }
+.sl-actions .btn-bought { padding-inline: 10px; }
+.sl-detail { grid-area: detail; display: flex; flex-wrap: wrap; gap: 10px 22px; background: #FAFAF8; border-radius: 8px; padding: 8px 10px; cursor: default; overflow-wrap: anywhere; }
+@media (min-width: 700px) {
+  .sl-edit { grid-template-columns: minmax(0, 1fr) auto minmax(90px, auto) auto; grid-template-areas: "name qty price actions" "detail detail detail detail"; gap: 6px 16px; }
+}
+.sl-money { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sl-money b { font-size: 14px; }
+.sl-money small { font-size: 11px; color: var(--text-secondary); }
+.sl-money-btn { min-height: 40px; min-width: 52px; justify-content: center; padding: 2px 8px; background: none; border: 1px solid #E5E2DB; border-radius: 8px; font: inherit; color: var(--text-primary); cursor: pointer; }
+.sl-stepper { display: inline-flex; align-items: center; border: 1px solid #E5E2DB; border-radius: 10px; }
+.sl-step { width: 40px; height: 40px; background: none; border: none; font: inherit; font-size: 20px; color: var(--text-primary); cursor: pointer; }
+.sl-step:disabled { opacity: .25; cursor: default; }
+.sl-qty-num { min-width: 34px; text-align: center; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.sl-qty-text { min-height: 40px; max-width: 100%; padding: 4px 12px; background: none; border: 1px dashed #D9D5CC; border-radius: 10px; font: inherit; font-size: 13px; color: var(--text-primary); overflow-wrap: anywhere; cursor: pointer; }
+.sl-qty-input { width: 100%; max-width: 160px; min-height: 40px; padding: 0 10px; border: 2px solid var(--accent-fin); border-radius: 10px; font-family: inherit; font-size: 16px; background: var(--bg-card); color: var(--text-primary); }
+
+.sl-store { display: flex; align-items: center; gap: 12px; min-height: 60px; }
+.sl-store .sl-price { margin-inline-start: auto; }
+.sl-check { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; border: 2px solid #C9C4B8; background: var(--bg-card); color: transparent; font-size: 20px; font-weight: 800; cursor: pointer; }
+.sl-check[aria-pressed="true"] { background: var(--accent-shop); border-color: var(--accent-shop); color: #fff; }
+.sl-main { flex: 1; min-width: 0; }
+.sl-sub { font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.sl-store.done .sl-main, .sl-store.done .sl-price { opacity: .5; }
+.sl-store.done .sl-name { text-decoration: line-through; }
+
+.shop-finish { position: sticky; bottom: 8px; z-index: 6; margin-top: 10px; }
+.shop-finish:empty { display: none; }
+.shop-finish-btn { width: 100%; min-height: 50px; font-size: 15px; box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+.shop-finish-btn:disabled { background: #9AA0A6; cursor: default; box-shadow: none; }
+
+.cat-item { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cat-item-add { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; background: #FAF9F6; border: 1px solid #EFEBE3; border-radius: 8px; font: inherit; color: var(--text-primary); text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.cat-item-plus { font-size: 18px; font-weight: 800; color: var(--accent-shop); }
+/* הקבוצות פתוחות כברירת מחדל, ולכן בלי תקרת גובה שחותכת קטלוג ארוך */
+#shopProductsBody .cat-accordion-body.open, #shopInventoryBody .cat-accordion-body.open, .add-dialog .cat-accordion-body.open { max-height: none; }
+.add-dialog { gap: 10px; }
+.add-dialog textarea { width: 100%; }

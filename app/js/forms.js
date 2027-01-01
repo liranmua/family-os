@@ -1,7 +1,7 @@
 // Family OS — מודאל פירוט משימה + טופסי הוספה/עריכה/מחיקה.
 // מבוסס family_hub_dashboard.html. כל שמירה עוברת דרך state.js (write-through ל-IndexedDB).
 
-import { state, upsert, remove, saveFinance, saveShopPrices } from "./state.js";
+import { state, upsert, remove, applyBatch, saveFinance, saveShopPrices } from "./state.js";
 import { deviceLabel } from "./cloud.js";
 import { currentUser } from "./auth.js";
 import { toast as showToast, showUndoToast } from "./toast.js";
@@ -16,14 +16,16 @@ import {
 } from "./personal-list.js";
 import {
   SUPERMARKET, findActiveDuplicate, findCatalogMatch, categoryForNew, planAdditions, supermarketSuggestions,
-  parseImportLines, planImport,
+  parseImportLines, planImport, guessCategory,
 } from "./shop-text.js";
 import {
   PRICE_CHAINS, readSettings as readPriceSettings, mainChain, needsChoice, chooseCandidate, rejectCandidates,
-  setManualPrice, resetChoice, priceCarry, catalogWithPrice, clearPriceFields,
+  setManualPrice, resetChoice, priceCarry, priceSource, clearPriceFields,
 } from "./shop-prices.js";
+import { planPurchases, inCart } from "./shop-list.js";
 import { canSeeMarket } from "./market.js";
-import { renderAll, projectProgress, subtaskProgress, getActiveStoreType, groupByCategory, categoryDatalistId } from "./render.js";
+import { renderAll, projectProgress, subtaskProgress, groupByCategory } from "./render.js";
+import { getActiveStoreType, categoryDatalistId, renderCatalog, renderStoreSeg, catalogCount, newCatalogUi, STORE_LABEL } from "./shop-screen.js";
 import { showScreen } from "./nav.js";
 import {
   fetchCalendarList as calFetchCalendarList, getAllCalendars as calGetAllCalendars,
@@ -182,14 +184,15 @@ async function savePriceChange(before, after, message) {
   showUndoToast(message, () => upsert("shopping", before));
 }
 
-export function openPriceChoice(itemId) {
+// onDone — נקראת אחרי בחירה (לא בסגירה ב-✕), כדי לעבור למוצר הבא; progress — "(2 מתוך 5)".
+export function openPriceChoice(itemId, { onDone = null, progress = "" } = {}) {
   const item = state.shopping.find((x) => x.id === itemId);
   if (!item || !needsChoice(item)) return;
   const settings = readPriceSettings(state.shopPrices);
   const main = mainChain(settings.chains);
   const chain = main?.chain || PRICE_CHAINS[0];
   openModal(`
-    <div class="modal-header"><h2>${esc(item.name)}</h2><button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button></div>
+    <div class="modal-header"><h2>${esc(item.name)}${progress ? ` <small class="price-note">${esc(progress)}</small>` : ""}</h2><button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button></div>
     <div class="modal-body">
       <div class="price-options">
         ${item.priceCandidates.map((c, i) => `
@@ -210,10 +213,11 @@ export function openPriceChoice(itemId) {
   const $ = (id) => document.getElementById(id);
   // קוראים את הפריט מחדש בלחיצה: הוא אולי השתנה בזמן שהחלון פתוח.
   const current = () => state.shopping.find((x) => x.id === itemId);
-  const apply = async (change, message) => {
+  const apply = (change, message) => {
     const before = current();
     closeModal();
-    if (before) await savePriceChange(before, change(before), message);
+    if (before) savePriceChange(before, change(before), message); // בלי await: אופליין לא עוצר את המוצר הבא
+    if (onDone) onDone();
   };
   $("modalCloseBtn").addEventListener("click", closeModal);
   modalEl().querySelectorAll("[data-candidate]").forEach((btn) =>
@@ -231,6 +235,51 @@ export function openPriceChoice(itemId) {
   });
 }
 
+// כל המוצרים שמחכים לבחירה ברשימת הסופר, אחד אחרי השני.
+export function openPriceQueue() {
+  const waiting = () => state.shopping.filter((s) => (s.storeType || SUPERMARKET) === SUPERMARKET && needsChoice(s));
+  const ids = waiting().map((s) => s.id);
+  const show = (i) => {
+    // פריט שנבחר או נמחק בינתיים (גם ממכשיר אחר) מדולג.
+    while (i < ids.length && !waiting().some((s) => s.id === ids[i])) i++;
+    if (i < ids.length) openPriceChoice(ids[i], { onDone: () => show(i + 1), progress: ids.length > 1 ? `(${i + 1} מתוך ${ids.length})` : "" });
+  };
+  show(0);
+}
+
+// נגיעה במחיר בשורת הסופר: מחיר ליחידה, מקור ותאריך, מחיר ידני ובחירה מחדש.
+export function openPriceInfo(itemId) {
+  const item = state.shopping.find((x) => x.id === itemId);
+  if (!item) return;
+  const chains = readPriceSettings(state.shopPrices).chains;
+  openModal(`
+    <div class="modal-header"><h2>${esc(item.name)}</h2><button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button></div>
+    <div class="modal-body">
+      <div class="shop-detail-grid">
+        <div class="shop-detail-field"><span>${item.weighted ? "מחיר לק״ג" : "מחיר ליחידה"}</span><span>${item.price != null ? `₪${esc(Number(item.price).toFixed(2))}` : "—"}</span></div>
+        <div class="shop-detail-field"><span>מקור ותאריך</span><span>${esc(priceSource(item, chains))}</span></div>
+      </div>
+      <form id="priceManualForm" class="price-manual">
+        <input type="number" id="priceManualValue" step="any" min="0" required placeholder="מחיר ידני ב-₪" aria-label="מחיר ידני ליחידה">
+        <button type="submit" class="btn-primary">שמירה</button>
+      </form>
+      ${item.barcode || item.priceNoMatch ? `<div><button type="button" class="btn-secondary" id="priceReset">בחירה מחדש</button></div>` : ""}
+    </div>`);
+  const $ = (id) => document.getElementById(id);
+  $("modalCloseBtn").addEventListener("click", closeModal);
+  $("priceManualForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const price = Number($("priceManualValue").value);
+    const before = state.shopping.find((x) => x.id === itemId);
+    closeModal();
+    if (!before) return;
+    // למוצר שכבר נבחר: רק המחיר משתנה (כמו בטופס הפריט). בלי מוצר: כמו "מחיר ידני" בחלון הבחירה.
+    const after = before.barcode ? { ...before, price, priceManual: true } : setManualPrice(before, price);
+    savePriceChange(before, after, "המחיר נשמר");
+  });
+  $("priceReset")?.addEventListener("click", () => { closeModal(); resetPriceChoice(itemId); });
+}
+
 // ביטול בחירה: מנקה גם את הקטלוג (אחרת הבחירה הישנה תחזור בהוספה הבאה) ומבקש ריענון כדי לקבל מועמדים.
 export async function resetPriceChoice(itemId) {
   const item = state.shopping.find((x) => x.id === itemId);
@@ -245,32 +294,121 @@ export async function resetPriceChoice(itemId) {
 // ---- "מלאי כללי" (Family_OS_Shopping_Inventory_Brief.md) ----
 // מחזירה פעולת ביטול לשינוי בקטלוג (או null). "✓ קניתי" מוחק את הפריט מהרשימה הפעילה (לא רק משנה סטטוס) ומעביר אותו לקטלוג
 // לתוספת מהירה, נפרד לכל סוג חנות — דה-דופ לפי "אותו פריט" (כולל יחיד/רבים, shop-text.js).
+// מה קורה לקטלוג מחושב ב-shop-list.js (planPurchases), באותה צורה גם ל"סיימתי" על כמה פריטים.
 async function addToInventoryAndDeleteShoppingItem(item) {
-  const storeType = item.storeType || SUPERMARKET; // פריט ישן בלי storeType מוצג ב"סופר"
-  const dup = findCatalogMatch(state.inventory, item.name, storeType);
-  let undoCatalog = null;
-  const smart = storeType === SUPERMARKET;
-  const priced = dup && smart ? catalogWithPrice(dup, item) : null;
-  if (!dup) {
-    const inv = await upsert("inventoryItem", {
-      name: item.name, category: item.category || null, storeType,
-      ...(isPersonal(item) ? { link: item.link || null } : {}),
-      ...(smart ? priceCarry(item) : {}),
-    });
-    undoCatalog = () => remove("inventoryItem", inv.id);
-  } else if (isPersonal(item)) {
-    // ברשימה האישית הרשומה הקיימת מתעדכנת בתווית/בקישור החדשים (לא נמחקים ערכים קיימים).
-    const next = { ...dup, category: item.category || dup.category || null, link: item.link || dup.link || null };
-    if (next.category !== dup.category || next.link !== dup.link) {
-      await upsert("inventoryItem", next);
-      undoCatalog = () => upsert("inventoryItem", dup);
-    }
-  } else if (priced) {
-    await upsert("inventoryItem", priced);
-    undoCatalog = () => upsert("inventoryItem", dup);
-  }
+  const plan = planPurchases([item], state.inventory);
+  for (const row of plan.puts) await upsert("inventoryItem", row);
   await remove("shopping", item.id);
-  return undoCatalog;
+  return plan.puts.length
+    ? async () => {
+        for (const row of plan.restore) await upsert("inventoryItem", row);
+        for (const id of plan.remove) await remove("inventoryItem", id);
+      }
+    : null;
+}
+
+// "סיימתי": כל מה ש"בעגלה" ברשימה של החנות, בכתיבה אחת, עם "בטל" אחד שמחזיר הכול.
+export function openFinishConfirm(storeType) {
+  const taken = () => state.shopping.filter((s) => (s.storeType || SUPERMARKET) === storeType && inCart(s));
+  const ids = new Set(taken().map((s) => s.id));
+  if (!ids.size) return;
+  const label = STORE_LABEL[storeType] || storeType;
+  openModal(`
+    <div class="modal-header"><h2>סיימתי לקנות</h2><button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button></div>
+    <div class="modal-body">
+      <p>${ids.size === 1 ? "להוריד פריט אחד" : `להוריד ${ids.size} פריטים`} מרשימת "${esc(label)}"? ${ids.size === 1 ? "הוא יישמר" : "הם יישמרו"} ב"המוצרים שלנו".</p>
+      <div class="form-actions"><div></div><div class="form-actions-right"><button type="button" class="btn-secondary" id="finishCancel">ביטול</button><button type="button" class="btn-primary" id="finishGo">להוריד מהרשימה</button></div></div>
+    </div>`);
+  document.getElementById("modalCloseBtn").addEventListener("click", closeModal);
+  document.getElementById("finishCancel").addEventListener("click", closeModal);
+  document.getElementById("finishGo").addEventListener("click", () => {
+    closeModal();
+    finishShopping(taken().filter((s) => ids.has(s.id))); // לא יותר ממה שאושר
+  });
+}
+
+function finishShopping(items) {
+  if (!items.length) return;
+  const plan = planPurchases(items, state.inventory);
+  const row = (entity) => (obj) => ({ entity, obj });
+  const ref = (entity) => (id) => ({ entity, id });
+  // בלי await: המצב המקומי מתעדכן מיד, וכתיבה אופליין לא מעכבת את ה"בטל".
+  applyBatch({ puts: plan.puts.map(row("inventoryItem")), removes: items.map((s) => ref("shopping")(s.id)) });
+  showUndoToast(items.length === 1 ? "✓ ירד פריט אחד" : `✓ ירדו ${items.length} פריטים`, () =>
+    applyBatch({
+      puts: [...items.map(row("shopping")), ...plan.restore.map(row("inventoryItem"))],
+      removes: plan.remove.map(ref("inventoryItem")),
+    }), 12000);
+}
+
+// הוספה מהקטלוג ("המוצרים שלנו" / "✓ נקנו"), עם בדיקת הכפילות של הסופר.
+export async function addFromCatalog(inv) {
+  const smart = inv.storeType === SUPERMARKET;
+  const dup = smart && findActiveDuplicate(state.shopping, inv.name, SUPERMARKET);
+  if (dup) { showToast(alreadyListed(dup.name)); return; }
+  upsert("shopping", {
+    ...(isPersonal(inv) ? { ...personalDefaults(currentUser() && currentUser().email), link: inv.link || null, price: null, notes: null } : {}),
+    name: inv.name, storeType: inv.storeType, category: inv.category || (smart ? guessCategory(inv.name) : null), qty: "1", status: "חסר", addedBy: deviceLabel(),
+    ...(smart ? priceCarry(inv) : {}),
+  });
+  showToast(`נוסף לרשימה: ${inv.name}`);
+}
+
+// ---- "+ הוספה": להקליד / מהמוצרים שלנו / להדביק רשימה ----
+export function openAddDialog() {
+  let tab = "type";
+  let store = getActiveStoreType();
+  const catalogUi = newCatalogUi();
+  openModal(`
+    <div class="modal-header"><h2>+ הוספה</h2><button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button></div>
+    <div class="modal-body add-dialog">
+      <div class="segmented seg-wide" id="addTabs" role="group" aria-label="דרך ההוספה">
+        <button type="button" data-add-tab="type">להקליד</button>
+        <button type="button" data-add-tab="catalog">מהמוצרים שלנו</button>
+        <button type="button" data-add-tab="paste">להדביק רשימה</button>
+      </div>
+      <div class="segmented seg-wide" id="addStores" role="group" aria-label="רשימה"></div>
+      <div id="addPanel"></div>
+    </div>`);
+  const $ = (id) => document.getElementById(id);
+  $("modalCloseBtn").addEventListener("click", closeModal);
+
+  const show = () => {
+    $("addTabs").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.addTab === tab)));
+    const stores = $("addStores");
+    stores.hidden = tab === "type"; // בטופס יש כבר בורר רשימה
+    renderStoreSeg(stores, store, tab === "catalog" ? catalogCount : undefined);
+    const panel = $("addPanel");
+    if (tab === "type") {
+      panel.innerHTML = formHtml(shoppingFormBody({ storeType: store }), false);
+      wireForm("shopping", null, { closeButton: false });
+      panel.querySelector("#f-storeType").addEventListener("change", (e) => { store = e.target.value; });
+    } else if (tab === "catalog") {
+      panel.innerHTML = "<div></div>";
+      renderCatalog(panel.firstElementChild, { store, ui: catalogUi });
+    } else {
+      panel.innerHTML = `
+        <div class="form-field"><textarea id="addPasteText" rows="7" placeholder="הדביקו רשימה — שורה או פסיק לכל פריט"></textarea></div>
+        <div class="form-actions"><div></div><div class="form-actions-right"><button type="button" class="btn-primary" id="addPasteSave">הוסף הכל</button></div></div>`;
+      $("addPasteSave").addEventListener("click", () => {
+        const names = splitBulkText($("addPasteText").value);
+        if (!names.length) return;
+        const target = store;
+        closeModal();
+        bulkAddShoppingItems(names, target); // בסופר מציגה בעצמה כמה נוספו וכמה דולגו
+        if (target !== SUPERMARKET) showToast(`נוספו ${names.length}`);
+      });
+    }
+  };
+  $("addTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-add-tab]");
+    if (b) { tab = b.dataset.addTab; show(); }
+  });
+  $("addStores").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-seg-store]");
+    if (b) { store = b.dataset.segStore; show(); }
+  });
+  show();
 }
 
 // הפעולה שמופעלת מכפתור "✓ קניתי" בפועל — עם toast "בטל" (רשת ביטחון, כי זו
@@ -1095,7 +1233,11 @@ function formShell(title, bodyHtml, isEdit) {
       <h2>${title}</h2>
       <button class="modal-close" id="modalCloseBtn" aria-label="סגירה">✕</button>
     </div>
-    <div class="modal-body">
+    <div class="modal-body">${formHtml(bodyHtml, isEdit)}</div>`;
+}
+
+function formHtml(bodyHtml, isEdit) {
+  return `
       <form id="itemForm" novalidate>
         ${bodyHtml}
         <div class="field-error" id="formError" hidden></div>
@@ -1106,8 +1248,7 @@ function formShell(title, bodyHtml, isEdit) {
             <button type="submit" class="btn-primary">${isEdit ? "שמירה" : "הוספה"}</button>
           </div>
         </div>
-      </form>
-    </div>`;
+      </form>`;
 }
 
 function taskFormBody(t) {
@@ -1287,8 +1428,8 @@ function wireSubtaskRemoveButtons() {
   });
 }
 
-function wireForm(kind, existing) {
-  document.getElementById("modalCloseBtn").addEventListener("click", closeModal);
+function wireForm(kind, existing, { closeButton = true } = {}) {
+  if (closeButton) document.getElementById("modalCloseBtn").addEventListener("click", closeModal);
   document.getElementById("cancelFormBtn").addEventListener("click", closeModal);
 
   if (kind === "task") {

@@ -153,6 +153,20 @@ export async function mergeMeta(key, partial) {
   await setDoc(familyDoc("meta", key), { value: stripUndefined(partial) }, { merge: true });
 }
 
+// כמה כתיבות ומחיקות יחד (writeBatch, אטומי עד 400): [{ name, obj }] או [{ name, removeId }].
+export async function commitBatch(ops) {
+  const chunks = [];
+  for (let i = 0; i < ops.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + 400)) {
+      if (op.obj) batch.set(doc(familyCol(op.name), String(op.obj.id)), stripUndefined({ ...op.obj, id: String(op.obj.id) }));
+      else batch.delete(doc(familyCol(op.name), String(op.removeId)));
+    }
+    chunks.push(batch.commit());
+  }
+  await Promise.all(chunks);
+}
+
 // מחיקת כל תוכן אוסף (ל"אפס הכל")
 export async function clearCollection(name) {
   const snap = await getDocs(familyCol(name));

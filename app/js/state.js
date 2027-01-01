@@ -177,6 +177,35 @@ export async function remove(entity, id) {
   }
 }
 
+// כמה שינויים יחד: המצב המקומי מתעדכן ומרונדר פעם אחת, והענן מקבל כתיבה אחת.
+// puts: [{ entity, obj }] (עם id), removes: [{ entity, id }].
+export async function applyBatch({ puts = [], removes = [] }) {
+  const ops = [];
+  const touched = new Set();
+  for (const { entity, id } of removes) {
+    const name = ENT[entity];
+    const i = state[name].findIndex((x) => String(x.id) === String(id));
+    if (i > -1) state[name].splice(i, 1);
+    ops.push({ name, removeId: id });
+  }
+  for (const { entity, obj } of puts) {
+    const name = ENT[entity];
+    const i = state[name].findIndex((x) => String(x.id) === String(obj.id));
+    if (i > -1) state[name][i] = obj;
+    else state[name].push(obj);
+    touched.add(name);
+    ops.push({ name, obj });
+  }
+  if (!ops.length) return;
+  touched.forEach((name) => state[name].sort(SORTERS[name] || byId));
+  _onChange();
+  try {
+    await cloud.commitBatch(ops);
+  } catch (e) {
+    console.warn("cloud commitBatch failed:", e);
+  }
+}
+
 export async function saveShopPrices(partial) {
   state.shopPrices = { ...(state.shopPrices || {}), ...partial };
   _onChange();

@@ -4,8 +4,9 @@ import { loadState, resetAll, upsert, state, setChangeHandler, setSyncHandler } 
 import { CATEGORY_LIST, todayStr, splitBulkText } from "./constants.js";
 import {
   renderAll, renderTasks, setCategoryFilter, getCategoryFilter, setTaskSearchQuery, setRoutineToggleHandler,
-  getActiveStoreType, resetShopCategoryState, resetTaskGroupState, resetFinanceView,
+  resetTaskGroupState, resetFinanceView,
 } from "./render.js";
+import { getActiveStoreType, resetShopState, wireShopping } from "./shop-screen.js";
 import { isPersonal } from "./personal-list.js";
 import { openItemForm, bulkAddShoppingItems, migrateLegacyInStockShoppingItems } from "./forms.js";
 import { wireHome, onHomeEnter } from "./home.js";
@@ -163,7 +164,7 @@ function syncFilterSelects() {
 function wireButtons() {
   document.getElementById("addTaskBtn").addEventListener("click", () => openItemForm("task"));
   document.getElementById("addRoutineBtn").addEventListener("click", () => openItemForm("routine"));
-  document.getElementById("addShopBtn").addEventListener("click", () => openItemForm("shopping"));
+  document.getElementById("addShopBtn").addEventListener("click", () => openItemForm("shopping")); // "לקנות בעתיד"
 
   document.getElementById("resetBtn").addEventListener("click", async () => {
     const btn = document.getElementById("resetBtn");
@@ -258,7 +259,7 @@ async function main() {
   setRoutineToggleHandler(toggleRoutineToday);
   setToastHandler((title, body) => toast(body ? `${title} — ${body}` : title, 6000));
   setScreenEnterHandler((name) => {
-    if (name === "shopping") resetShopCategoryState();
+    if (name === "shopping") resetShopState();
     if (name === "tasks") resetTaskGroupState();
     resetFinanceView(); // נתוני שוק ההון נמחקים מהזיכרון בכל מעבר מסך (וחוזרים ל"מבט מהיר") — לא נשמרים בין ביקורים
     if (name === "hub") onHomeEnter();
@@ -266,9 +267,13 @@ async function main() {
 
   wireNav();
   // סרגל האייקונים: גלוי תמיד, לחיצה מנווטת ישירות.
-  document.querySelectorAll("#sidebar [data-go]").forEach((b) => b.addEventListener("click", () => showScreen(b.dataset.go)));
+  document.querySelectorAll("#sidebar [data-go]").forEach((b) => b.addEventListener("click", () => {
+    showScreen(b.dataset.go);
+    if (b.dataset.go === "shopping") resetShopState(); // לחיצה על האייקון מחזירה לדף הבית של הקניות, גם מתוך תת-מסך
+  }));
   wireButtons();
   wireShoppingBulkAdd();
+  wireShopping();
   wireHome();
   wireTaskSearch();
   wireOverlay();

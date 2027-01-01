@@ -354,6 +354,8 @@ export function wireHome() {
       document.querySelectorAll("[data-store]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     })
   );
+  $("homeShopTitle").addEventListener("click", () => showScreen("shopping"));
+
   const shopName = $("homeShopName");
   const shopQty = $("homeShopQty");
   $("homeShopForm").addEventListener("submit", async (e) => {
