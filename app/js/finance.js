@@ -13,6 +13,7 @@ import { showScreen } from "./nav.js";
 import { getBudgetSheetId, getBudgetDashboardUrl, requestToken, invalidateToken } from "./drive.js";
 import { classifyApiError } from "./market-parse.js";
 import { createFinanceClient } from "./finance-sheet.js";
+import { fundsView } from "./finance-funds-view.js";
 import {
   isBudgetUser, isDashboardUrl, MONTHS, GROUP, TYPE, EXTRA_KIND, OTHER_ITEM, TABS,
   buildModel, monthSummary, previousAverage, cardAlerts, lastMonths, yearSummary, yearComparison, compareWithYearView,
@@ -380,19 +381,21 @@ export function renderBudget() {
   else if (st.kind === "sheetUnreadable") html = msg(`לא הצלחתי לקרוא את הגיליון${st.httpCode ? ` (${Number(st.httpCode)})` : ""}. בחרו אותו מחדש בהגדרות.`, toSettings);
   else if (st.kind === "network" && !st.data) html = msg("לא הצלחתי לרענן.", retry);
   else if (!st.data) html = msg(st.loading ? "טוען…" : "לחצו על רענון כדי לטעון את הנתונים.", st.loading ? "" : retry);
-  else if (!st.model) html = msg(`המבנה של הגיליון השתנה — לא נקראה הלשונית "${!st.data.items ? TABS.items.title : TABS.records.title}".`, retry);
   else {
     const model = st.model;
     const tab = ui.view === "month" ? ui.back : ui.view;
     const sheetUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(getBudgetSheetId() || "")}/edit`;
-    const content = ui.view === "entry" ? entry(model) : ui.view === "years" ? years(model) : ui.view === "month" ? monthView(model) : overview(model);
+    // "קופות" לא תלוי בלשוניות הפריטים והרשומות; שאר התצוגות כן.
+    const content = ui.view === "funds" ? fundsView(st.data, { ils, card, empty })
+      : !model ? `<div class="fa-alert">המבנה של הגיליון השתנה — לא נקראה הלשונית "${esc(!st.data.items ? TABS.items.title : TABS.records.title)}".</div>`
+      : ui.view === "entry" ? entry(model) : ui.view === "years" ? years(model) : ui.view === "month" ? monthView(model) : overview(model);
     html = `<div class="mk-statusbar">
-        <span class="mk-actions">${[["overview", "סקירה"], ["entry", "הזנה"], ["years", "שנים"]].map(([k, n]) => `<button type="button" class="store-tab ${tab === k ? "active" : ""}" ${act("view", { view: k })}>${n}</button>`).join("")}</span>
+        <span class="mk-actions">${[["overview", "סקירה"], ["entry", "הזנה"], ["years", "שנים"], ["funds", "קופות"]].map(([k, n]) => `<button type="button" class="store-tab ${tab === k ? "active" : ""}" ${act("view", { view: k })}>${n}</button>`).join("")}</span>
         <span class="mk-actions"><button type="button" class="icon-edit-btn" ${act("refresh")} aria-label="רענון">↻</button>${st.loading ? `<span class="mk-sub">מרענן…</span>` : ""}
           <a class="icon-edit-btn" href="${sheetUrl}" target="_blank" rel="noopener noreferrer">פתיחת הגיליון</a></span>
       </div>
       ${ui.notice ? `<div class="${ui.notice.err ? "fa-alert" : "fa-notice"}" role="status">${esc(ui.notice.text)}</div>` : ""}
-      ${warnings()}${content}
+      ${ui.view === "funds" ? (st.refreshFailed ? `<div class="field-error">לא הצלחתי לרענן — מוצגים הנתונים האחרונים שנטענו.</div>` : "") : warnings()}${content}
       <div class="fa-footer">${dashboardButton()}</div>`;
   }
 

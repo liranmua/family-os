@@ -8,12 +8,14 @@
 import {
   TABS, rangeOf, EXTRA_HEADER_ROW, APP_SOURCE, TYPE, EXTRA_KIND,
   parseItems, parseRecords, parseExtra, parsePlaces, parseLog, parseYearView,
+  parseLists, parseTransfers, parseUpdates, parseStatusFunds,
   buildModel, recordsOf, fixedRowFor, amountError, noteError, validMonth, labelError,
   serialOfMonth, monthLabel, sheetSerialNow, colLetter, dmyOfSerial,
 } from "./finance-model.js";
 
 const API = "https://sheets.googleapis.com/v4/spreadsheets";
-const PARSERS = { items: parseItems, records: parseRecords, extra: parseExtra, places: parsePlaces, log: parseLog, yearView: parseYearView };
+const PARSERS = { items: parseItems, records: parseRecords, extra: parseExtra, places: parsePlaces, log: parseLog, yearView: parseYearView,
+  lists: parseLists, transfers: parseTransfers, updates: parseUpdates, status: parseStatusFunds };
 
 class Fail extends Error {
   constructor(result) { super(result.status); this.result = result; }
@@ -378,7 +380,7 @@ export function createFinanceClient({ getSheetId, fetchImpl, getToken, invalidat
   async function load() {
     return run(async () => {
       await loadInfo();
-      const data = await readTabs(["items", "records", "extra", "places", "yearView"]);
+      const data = await readTabs(["items", "records", "extra", "places", "yearView", "lists", "transfers", "updates", "status"]);
       return { status: "ok", data };
     });
   }

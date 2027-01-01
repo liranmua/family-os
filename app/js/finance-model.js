@@ -14,6 +14,11 @@ export const TABS = {
   places: { title: "מקומות וייעודים", range: "A1:Z80" },
   log: { title: "יומן שינויים", range: "A1:Z1" },
   yearView: { title: "מבט שנתי", range: "A1:O200" },
+  // לשונית "קופות" (Family_OS_Finance_Funds_Brief.md). שורת הכותרות מזוהה בתוכן הטווח, לכן קוראים מהשורה הראשונה.
+  transfers: { title: "תנועות כסף", range: "A1:Z5000" },
+  updates: { title: "עדכונים תקופתיים", range: "A1:Z5000" },
+  status: { title: "מצב כספים", range: "A1:J80" },
+  lists: { title: "מקומות וייעודים", range: "A1:Z80" }, // אותה לשונית כמו places: כאן הרשימות
 };
 export const EXTRA_HEADER_ROW = 4;
 export const PLACES_LAST_ROW = 60; // הנוסחה של "מבט שנתי" קוראת את טבלת הסכומים הקבועים עד כאן
@@ -28,7 +33,7 @@ export const NOTE_MAX = 200;
 export const LABEL_MAX = 40;
 export const AMOUNT_MAX = 10_000_000;
 
-const norm = (v) => String(v ?? "").replace(/[״“”]/g, '"').replace(/\s+/g, " ").trim();
+const norm = (v) => String(v ?? "").replace(/[״“”]/g, '"').replace(/[־–]/g, "-").replace(/\s+/g, " ").trim();
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const text = (v) => String(v ?? "").trim();
 export const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -475,6 +480,174 @@ export function labelError(label, existing) {
   if (/^[=+\-@]/.test(s)) return "תווית לא יכולה להתחיל ב- = + - @";
   if ((existing || []).some((x) => norm(x).toLowerCase() === norm(s).toLowerCase())) return "התווית כבר קיימת";
   return null;
+}
+
+// ---- קופות (Family_OS_Finance_Funds_Brief.md) ----
+// חוקי החישוב זהים לנוסחאות של "מצב כספים". שמות מקומות וסכומים מגיעים מהגיליון בלבד.
+export const PLACE_KIND = { fund: "קופה", account: 'עו"ש' };
+export const INTERIM_PREFIX = "ביניים"; // חשבון הביניים מזוהה לפי תחילת שמו
+export const STATUS = { planned: "מתוכנן", done: "בוצע" };
+export const UPDATE_KIND = { balance: "יתרה" };
+export const STALE_DAYS = { "חודשי": 35, "רבעוני": 100, "שנתי": 380 };
+export const RECENT_TRANSFERS = 10;
+
+// שורת הכותרות: השורה הראשונה (מבין 10) שיש בה את כל השמות.
+function findHeader(values, names) {
+  for (let r = 0; r < Math.min(values.length, 10); r++) {
+    const cols = columns(values[r], names);
+    if (cols) return { cols, index: r };
+  }
+  return null;
+}
+function tableRows(values, names, map) {
+  const found = values && findHeader(values, names);
+  if (!found) return null;
+  const rows = [];
+  values.slice(found.index + 1).forEach((r, i) => {
+    if (!blank(r)) rows.push({ row: found.index + 2 + i, ...map(r, found.cols) });
+  });
+  return { cols: found.cols, headerRow: found.index + 1, rows };
+}
+
+// "מקומות וייעודים": כל עמודה היא רשימה עצמאית. יש שתי עמודות "ייעוד" — הראשונה רשימת הייעודים, השנייה של הפריטים.
+const LIST_COLS = { place: "מקום", type: "סוג", balance: "יתרה בגיליון חסכונות", status: "סטטוס", item: "פריטים לעדכון תקופתי", range: "טווח", frequency: "תדירות מומלצת" };
+export function parseLists(values) {
+  const found = values && findHeader(values, LIST_COLS);
+  if (!found) return null;
+  const { cols, index } = found;
+  const purposeCols = values[index].map(norm).flatMap((h, i) => (h === "ייעוד" ? [i] : []));
+  if (purposeCols.length < 2) return null;
+  const body = values.slice(index + 1);
+  const column = (c) => body.map((r) => text(r?.[c])).filter(Boolean);
+  return {
+    places: body.filter((r) => text(r?.[cols.place])).map((r) => ({ name: text(r[cols.place]), type: text(r[cols.type]), balance: num(r[cols.balance]) })),
+    purposes: column(purposeCols[0]),
+    statuses: column(cols.status),
+    periodic: body.filter((r) => text(r?.[cols.item])).map((r) => ({
+      name: text(r[cols.item]), purpose: text(r[purposeCols[1]]), range: text(r[cols.range]), frequency: text(r[cols.frequency]),
+    })),
+  };
+}
+
+const TRANSFER_COLS = { date: "תאריך", from: "מ-", to: "אל-", amount: "סכום", purpose: "ייעוד", status: "סטטוס", note: "הערה" };
+export const parseTransfers = (values) => tableRows(values, TRANSFER_COLS, (r, c) => ({
+  serial: num(r[c.date]), from: text(r[c.from]), to: text(r[c.to]), amount: num(r[c.amount]),
+  purpose: text(r[c.purpose]), status: text(r[c.status]), note: text(r[c.note]),
+}));
+
+const UPDATE_COLS = { date: "תאריך", kind: "סוג", item: "פריט", value: "ערך", purpose: "ייעוד", range: "טווח", source: "מקור", note: "הערה" };
+export const parseUpdates = (values) => tableRows(values, UPDATE_COLS, (r, c) => ({
+  serial: num(r[c.date]), kind: text(r[c.kind]), item: text(r[c.item]), value: num(r[c.value]),
+  purpose: text(r[c.purpose]), range: text(r[c.range]), source: text(r[c.source]), note: text(r[c.note]),
+}));
+
+// טבלת "קופות" ב"מצב כספים", לבדיקת ההתאמה.
+export function parseStatusFunds(values) {
+  if (!values) return null;
+  const title = values.findIndex((r) => norm(r?.[0]) === "קופות");
+  if (title < 0) return null;
+  const head = title + 1;
+  const cols = columns(values[head], { name: "קופה", balance: "יתרה", planned: "מתוכנן להיכנס", expected: "צפוי אחרי התכנון" });
+  if (!cols) return null;
+  const read = (r) => ({ balance: num(r[cols.balance]), planned: num(r[cols.planned]), expected: num(r[cols.expected]) });
+  const funds = [];
+  for (const r of values.slice(head + 1)) {
+    const name = text(r?.[cols.name]);
+    if (!name) continue;
+    if (norm(name) === 'סה"כ') return { funds, total: read(r) };
+    funds.push({ name, ...read(r) });
+  }
+  return null;
+}
+
+// הבדלים בין החישוב כאן לטבלת "קופות" בגיליון. שם שקיים רק בצד אחד מדווח בלי what.
+export function compareFunds(summary, status) {
+  const diffs = [];
+  const values = (name, app, sheet) => {
+    for (const what of ["balance", "planned", "expected"]) {
+      if (app[what] === null && sheet[what] === null) continue;
+      if (app[what] === null || sheet[what] === null || Math.abs(app[what] - sheet[what]) >= 0.005) diffs.push({ name, what, app: app[what], sheet: sheet[what] });
+    }
+  };
+  const inSheet = new Map(status.funds.map((f) => [norm(f.name), f]));
+  for (const f of summary.funds) {
+    const other = inSheet.get(norm(f.name));
+    if (other) values(f.name, f, other);
+    else diffs.push({ name: f.name, app: true });
+    inSheet.delete(norm(f.name));
+  }
+  for (const f of inSheet.values()) diffs.push({ name: f.name, app: false });
+  values("", summary.total, status.total);
+  return { diffs };
+}
+
+const sumOf = (list) => round2(list.reduce((s, t) => s + (t.amount || 0), 0));
+// נכנס פחות יוצא של מקום, בסטטוס נתון (ואם ניתן — בייעוד נתון).
+function flows(transfers, place, status, purpose) {
+  const match = transfers.filter((t) => norm(t.status) === status && (purpose === undefined || norm(t.purpose) === norm(purpose)));
+  return { in: sumOf(match.filter((t) => norm(t.to) === norm(place))), out: sumOf(match.filter((t) => norm(t.from) === norm(place))) };
+}
+
+// לקופה אין עמודת ייעוד בגיליון: לפי שמה ("קופה - X" / "קופה - X (…)") מול רשימת הייעודים, ואם אין — הייעוד של ההעברה האחרונה אליה.
+export function fundPurpose(name, purposes, transfers) {
+  const tail = norm(name).replace(/^קופה\s*-\s*/, "");
+  const found = [tail, tail.replace(/\s*\(.*\)\s*$/, "")].map((t) => purposes.find((p) => norm(p) === t)).find(Boolean);
+  if (found) return found;
+  return [...transfers].filter((t) => norm(t.to) === norm(name) && t.purpose).sort(newestFirst)[0]?.purpose || "";
+}
+
+export function fundsSummary(lists, transfers) {
+  const funds = lists.places.filter((p) => norm(p.type) === PLACE_KIND.fund).map((p) => {
+    const f = flows(transfers, p.name, STATUS.planned);
+    const planned = round2(f.in - f.out);
+    return { name: p.name, purpose: fundPurpose(p.name, lists.purposes, transfers), balance: p.balance, planned, expected: p.balance === null ? null : round2(p.balance + planned) };
+  });
+  const known = funds.filter((f) => f.balance !== null);
+  const sum = (list, k) => round2(list.reduce((s, f) => s + f[k], 0));
+  return { funds, missing: funds.length - known.length, total: { balance: sum(known, "balance"), planned: sum(funds, "planned"), expected: sum(known, "expected") } };
+}
+
+// כסף בחשבון הביניים לפי ייעוד. ייעוד שמופיע בתנועות ולא ברשימה נוסף בסוף, כדי שכסף לא ייעלם.
+export function interimSummary(lists, transfers) {
+  const places = lists.places.filter((p) => norm(p.name).startsWith(INTERIM_PREFIX));
+  const touches = (t) => places.some((p) => norm(p.name) === norm(t.from) || norm(p.name) === norm(t.to));
+  const purposes = [...lists.purposes];
+  for (const t of transfers) if (touches(t) && !purposes.some((p) => norm(p) === norm(t.purpose))) purposes.push(t.purpose);
+  const rows = purposes.map((purpose) => {
+    let has = 0, plannedIn = 0, plannedOut = 0;
+    for (const p of places) {
+      const done = flows(transfers, p.name, STATUS.done, purpose);
+      const planned = flows(transfers, p.name, STATUS.planned, purpose);
+      has = round2(has + done.in - done.out);
+      plannedIn = round2(plannedIn + planned.in);
+      plannedOut = round2(plannedOut + planned.out);
+    }
+    return { purpose, has, plannedIn, plannedOut, expected: round2(has + plannedIn - plannedOut) };
+  });
+  const total = (k) => round2(rows.reduce((s, r) => s + r[k], 0));
+  return { found: places.length > 0, rows, total: { has: total("has"), plannedIn: total("plannedIn"), plannedOut: total("plannedOut"), expected: total("expected") } };
+}
+
+function newestFirst(a, b) { return (b.serial || 0) - (a.serial || 0) || b.row - a.row; }
+
+// מתוכננות (הקרובה ראשונה) בנפרד, ואחריהן התנועות האחרונות שאינן מתוכננות.
+export function transferViews(transfers, count = RECENT_TRANSFERS) {
+  const planned = transfers.filter((t) => norm(t.status) === STATUS.planned).sort((a, b) => (a.serial || 0) - (b.serial || 0) || a.row - b.row);
+  const recent = transfers.filter((t) => norm(t.status) !== STATUS.planned).sort(newestFirst).slice(0, count);
+  return { planned, recent };
+}
+
+// מתי עודכנה כל יתרה לאחרונה. יעדים לא נכללים. תדירות לא מוכרת ("כשמשתנה") לא מתיישנת.
+export function balanceFreshness(lists, updates, todaySerial) {
+  return lists.periodic
+    .filter((p) => norm(p.range) !== "יעד" && !/^יעד\s*:/.test(p.name))
+    .map((p) => {
+      const dates = updates.filter((u) => norm(u.kind) === UPDATE_KIND.balance && norm(u.item) === norm(p.name) && u.serial !== null).map((u) => u.serial);
+      const last = dates.length ? Math.max(...dates) : null;
+      const days = last === null ? null : Math.floor(todaySerial - last);
+      const limit = STALE_DAYS[norm(p.frequency)] || null;
+      return { name: p.name, frequency: p.frequency, last, days, stale: limit !== null && (days === null || days > limit) };
+    });
 }
 
 // ---- כתובת הדשבורד המלא ----

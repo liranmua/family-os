@@ -658,6 +658,13 @@ html[dir="ltr"] .mk-range-dot { transform: translateX(-50%); }
 .fa-cardline { display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; min-height: 40px; background: none; border: none; border-bottom: 1px solid #F0EDE6; font-family: inherit; font-size: 13px; color: var(--text-primary); cursor: pointer; padding: 0; }
 .fa-alert { background: rgba(217,142,4,.13); color: #6B4C00; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 10px; }
 .fa-alert ul { margin: 6px 0 0; padding-inline-start: 18px; }
+/* לשונית קופות */
+.fa-hero-boxes.fa-static div { background: rgba(255,255,255,.1); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fa-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #F0EDE6; font-size: 13.5px; }
+.fa-line:last-child { border-bottom: none; }
+.fa-line-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.fa-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fa-tag.fa-stale { background: rgba(217,142,4,.16); color: #6B4C00; white-space: nowrap; }
 .fa-notice { background: rgba(47,158,88,.13); color: #1f6b3b; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 10px; }
 .fa-balance { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; background: var(--bg-card); border: 1px solid #E5E2DB; border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; box-shadow: 0 4px 12px rgba(0,0,0,.06); }
 .fa-balance.fa-three { position: static; grid-template-columns: repeat(3, minmax(0, 1fr)); }

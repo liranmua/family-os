@@ -36,10 +36,10 @@ test("חודש מוזן = יש רשומת אשראי; קבוע בלי רשומה
   const model = load();
   assert.ok(model.entered.has(mi(2026, 1)));
   assert.ok(!model.entered.has(mi(2026, 4)));
-  assert.equal(M.cell(model, item(model, "משכנתא"), mi(2026, 1)).value, 5000);
-  assert.equal(M.cell(model, item(model, "משכנתא"), mi(2026, 3)).value, 5200); // מהחודש הזה והלאה
+  assert.equal(M.cell(model, item(model, "משכנתא"), mi(2026, 1)).value, 4444);
+  assert.equal(M.cell(model, item(model, "משכנתא"), mi(2026, 3)).value, 4666); // מהחודש הזה והלאה
   assert.equal(M.cell(model, item(model, "משכנתא"), mi(2026, 4)).value, 0);
-  assert.equal(M.cell(model, item(model, "משכנתא"), mi(2026, 4), { assumeEntered: true }).value, 5200);
+  assert.equal(M.cell(model, item(model, "משכנתא"), mi(2026, 4), { assumeEntered: true }).value, 4666);
 });
 
 test("רשומה גוברת על הסכום הקבוע, וכמה רשומות לאותו פריט וחודש מסתכמות", () => {
@@ -53,22 +53,22 @@ test("רשומה גוברת על הסכום הקבוע, וכמה רשומות ל
 
 test("בתיקו של 'בתוקף מחודש' נלקחת השורה הראשונה, כמו בגיליון", () => {
   const model = load();
-  model.fixedRows.push({ item: "קצבה", amount: 999, serial: M.serialOfMonth(mi(2025, 1)) });
-  assert.equal(M.fixedRowFor(model, "קצבה", mi(2026, 1)).amount, 200);
+  model.fixedRows.push({ item: "מענק בדוי", amount: 999, serial: M.serialOfMonth(mi(2025, 1)) });
+  assert.equal(M.fixedRowFor(model, "מענק בדוי", mi(2026, 1)).amount, 222);
 });
 
 test("סיכום חודש: הכנסות, הוצאות, אשראי, נשאר, הקצאות, נוספות", () => {
   const s = M.monthSummary(load(), mi(2026, 2), NOW_YEAR);
-  // משכורות 10300+8000, קצבה 200, נוספות 300
-  assert.equal(s.income, 18800);
-  // משכנתא 5000, אשראי 3300+4000, מנוי 900, נוספות 200
-  assert.equal(s.expenses, 13400);
-  assert.equal(s.cards, 7300);
-  assert.equal(s.left, 5400);
-  assert.equal(s.allocated, 500);
-  assert.equal(s.toAllocate, 4900);
-  assert.equal(s.percent, 5400 / 18800);
-  assert.deepEqual(s.owners.map((o) => [o.owner, o.total]), [["לירן", 3300], ["מורן", 4000]]);
+  // משכורות 11444+7777, מענק בדוי 222, נוספות 333
+  assert.equal(s.income, 19776);
+  // משכנתא 4444, אשראי 2555+3333, מנוי 888, נוספות 111
+  assert.equal(s.expenses, 11331);
+  assert.equal(s.cards, 5888);
+  assert.equal(s.left, 8445);
+  assert.equal(s.allocated, 444);
+  assert.equal(s.toAllocate, 8001);
+  assert.equal(s.percent, 8445 / 19776);
+  assert.deepEqual(s.owners.map((o) => [o.owner, o.total]), [["לירן", 2555], ["מורן", 3333]]);
 });
 
 test("אחוז רק כשההכנסה גדולה מאפס", () => {
@@ -87,9 +87,9 @@ test("פריטים שמוצגים בשנה: עם נתונים; בשנה הנוכ
 
 test("טיוטות בהזנה מחליפות את הרשומות", () => {
   const model = load();
-  const s = M.monthSummary(model, mi(2026, 4), NOW_YEAR, { drafts: new Map([["משכורת א", 9000], ["אשראי דנה 1111", 1000]]), assumeEntered: true });
-  assert.equal(s.income, 9200);
-  assert.equal(s.expenses, 1000 + 5200 + 900);
+  const s = M.monthSummary(model, mi(2026, 4), NOW_YEAR, { drafts: new Map([["משכורת א", 9191], ["אשראי דנה 1111", 1212]]), assumeEntered: true });
+  assert.equal(s.income, 9413);
+  assert.equal(s.expenses, 1212 + 4666 + 888);
 });
 
 test("ממוצע החודשים הקודמים והתראת כרטיס מעל 25%", () => {
@@ -98,7 +98,7 @@ test("ממוצע החודשים הקודמים והתראת כרטיס מעל 25
   assert.equal(prev.months, 2);
   assert.equal(prev.average, Math.round(((M.monthSummary(model, mi(2025, 11), NOW_YEAR).left + M.monthSummary(model, mi(2025, 12), NOW_YEAR).left) / 2) * 100) / 100);
   const alerts = M.cardAlerts(model, mi(2026, 3));
-  assert.deepEqual(alerts.map((a) => [a.item.card, Math.round(a.over * 100)]), [["2222", 50]]);
+  assert.deepEqual(alerts.map((a) => [a.item.card, Math.round(a.over * 100)]), [["2222", 67]]);
   assert.deepEqual(M.cardAlerts(model, mi(2026, 1)), []); // פחות מ-3 חודשי היסטוריה
 });
 
@@ -106,7 +106,7 @@ test("שנים: קטגוריות והשוואה על אותם חודשים", () 
   const model = load();
   const y = M.yearSummary(model, 2026, NOW_YEAR);
   assert.deepEqual(y.categories.map((c) => c.name), ["אשראי לירן", "אשראי מורן", "דיור", "קבועים אחרים", "נוספות ואחרות"]);
-  assert.equal(y.categories.find((c) => c.name === "דיור").total, 5000 + 5000 + 5200);
+  assert.equal(y.categories.find((c) => c.name === "דיור").total, 4444 + 4444 + 4666);
   const cmp = M.yearComparison(model, y, NOW_YEAR);
   assert.equal(cmp.months, 3);
   assert.equal(cmp.current.income, y.months[0].income + y.months[1].income + y.months[2].income);
@@ -124,16 +124,16 @@ function fakeYearView() {
     ["סעיף", "סוג", ...M.MONTHS, 'סה"כ'],
     ["חודש מוזן (יש בו כרטיס)", "", "✓", "✓", "✓"],
     ["הכנסות"],
-    row("משכורת א", 10200, 10300, 10400), row("משכורת ב", 8000, 8000, 8000), row("קצבה", 200, 200, 200), row("הכנסה אחרת", 0, 300, 0),
-    row('סה"כ הכנסות', 18400, 18800, 18600),
+    row("משכורת א", 11333, 11444, 11555), row("משכורת ב", 7777, 7777, 7777), row("מענק בדוי", 222, 222, 222), row("הכנסה אחרת", 0, 333, 0),
+    row('סה"כ הכנסות', 19332, 19776, 19554),
     ["הוצאות"],
-    row("משכנתא", 5000, 5000, 5200), row("אשראי דנה 1111", 3200, 3300, 3400), row("אשראי יואב 2222", 4000, 4000, 6000),
-    row("אשראי דנה 3333", 0, 0, 0), row("מנוי בדוי", 900, 900, 900), row("הוצאה אחרת", 0, 200, 0),
-    row('סה"כ אשראי', 7200, 7300, 9400), row('סה"כ הוצאות', 13100, 13400, 15500),
-    row("הפרש הכנסות פחות הוצאות", 5300, 5400, 3100),
+    row("משכנתא", 4444, 4444, 4666), row("אשראי דנה 1111", 2444, 2555, 2666), row("אשראי יואב 2222", 3333, 3333, 5555),
+    row("אשראי דנה 3333", 0, 0, 0), row("מנוי בדוי", 888, 888, 888), row("הוצאה אחרת", 0, 111, 0),
+    row('סה"כ אשראי', 5777, 5888, 8221), row('סה"כ הוצאות', 11109, 11331, 13775),
+    row("הפרש הכנסות פחות הוצאות", 8223, 8445, 5779),
     ["אחוז שנשאר מההכנסה"],
     ["הקצאות מהיתרה (תכנון)"],
-    row("קופה בדויה", 500, 500, 500), row("חופשה", 0, 0, 0), row('סה"כ הקצאות', 500, 500, 500),
+    row("קופה בדויה", 444, 444, 444), row("גינון", 0, 0, 0), row('סה"כ הקצאות', 444, 444, 444),
   ];
 }
 
@@ -146,8 +146,8 @@ test("בדיקת התאמה: הסכומים השנתיים = 'מבט שנתי'",
 test("בדיקת התאמה מוצאת תא שונה ושורה חסרה", () => {
   const view = fakeYearView();
   view.find((r) => r[0] === "משכורת א")[2] = 1;
-  const r = M.compareWithYearView(load(), M.parseYearView(view.filter((x) => x[0] !== "חופשה")), NOW_YEAR);
-  assert.deepEqual(r.diffs.map((d) => [d.label, d.month]), [["משכורת א", 0], ["חופשה", null]]);
+  const r = M.compareWithYearView(load(), M.parseYearView(view.filter((x) => x[0] !== "גינון")), NOW_YEAR);
+  assert.deepEqual(r.diffs.map((d) => [d.label, d.month]), [["משכורת א", 0], ["גינון", null]]);
 });
 
 test("ולידציה: סכום, הערה, תווית", () => {

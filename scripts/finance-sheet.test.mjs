@@ -82,7 +82,7 @@ test("הערך השתנה בינתיים: לא כותבים ומחזירים א�
 test("עדכון לפי מזהה גם אחרי שהשורות זזו", async () => {
   const s = setup();
   const target = s.records()[3];
-  s.fake.tabs["רשומות חודשיות"].splice(1, 0, [serialOfMonth(mi(2026, 1)), "חופשה", 9, "", "", "R500000"]);
+  s.fake.tabs["רשומות חודשיות"].splice(1, 0, [serialOfMonth(mi(2026, 1)), "גינון", 9, "", "", "R500000"]);
   const res = await s.client.saveRecords([{ type: "update", id: target.id, expected: seen(target), next: { ...seen(target), amount: 111 } }]);
   assert.equal(res.status, "ok");
   assert.equal(s.records().find((r) => r.id === target.id).amount, 111);
@@ -105,7 +105,7 @@ test("שני מכשירים קיבלו אותו מזהה: שלנו מוחלף", 
   s.fake.hook = (req) => {
     if (req.method === "POST" && req.url.includes(":append") && req.url.includes("רשומות")) {
       s.fake.hook = null;
-      s.fake.tabs["רשומות חודשיות"].push([serialOfMonth(mi(2026, 4)), "חופשה", 1, "", "", "R000026"]);
+      s.fake.tabs["רשומות חודשיות"].push([serialOfMonth(mi(2026, 4)), "גינון", 1, "", "", "R000026"]);
     }
     return null;
   };
@@ -136,7 +136,7 @@ test("ולידציה לפני כתיבה", async () => {
     assert.equal((await add(patch)).status, "invalid", JSON.stringify(patch));
   }
   assert.equal(s.writes().length, 0);
-  assert.equal((await add({ item: "חופשה", amount: -5 })).status, "ok"); // שלילי מותר בהקצאות
+  assert.equal((await add({ item: "גינון", amount: -5 })).status, "ok"); // שלילי מותר בהקצאות
 });
 
 test("401: טוקן חדש וניסיון חוזר, בלי כתיבה כפולה", async () => {
@@ -176,7 +176,7 @@ test("מבנה שבור: לא כותבים", async () => {
   delete s.fake.tabs["מקומות וייעודים"];
   const s2 = setup();
   delete s2.fake.tabs["מקומות וייעודים"];
-  assert.equal((await s2.client.setFixed({ item: "משכנתא", mi: mi(2026, 4), amount: 1, expected: 5200 })).status, "structure");
+  assert.equal((await s2.client.setFixed({ item: "משכנתא", mi: mi(2026, 4), amount: 1, expected: 4666 })).status, "structure");
   assert.equal(s.writes().length + s2.writes().length, 0);
 });
 
@@ -191,38 +191,41 @@ test("רישום ביומן נכשל: הכתיבה נשמרת והכשל מדו�
 
 test("סכום קבוע מהחודש והלאה: שורה חדשה בשורה הריקה הראשונה", async () => {
   const s = setup();
-  const res = await s.client.setFixed({ item: "משכנתא", mi: mi(2026, 5), amount: 5500, expected: 5200 });
+  const res = await s.client.setFixed({ item: "משכנתא", mi: mi(2026, 5), amount: 4999, expected: 4666 });
   assert.equal(res.status, "ok");
-  assert.deepEqual(s.fake.tabs["מקומות וייעודים"][7].slice(2, 5), ["משכנתא", 5500, serialOfMonth(mi(2026, 5))]);
+  assert.deepEqual(s.fake.tabs["מקומות וייעודים"][7].slice(2, 5), ["משכנתא", 4999, serialOfMonth(mi(2026, 5))]);
   assert.equal(s.log()[0][1], "סכום קבוע");
 });
 
 test("סכום קבוע: אותו חודש מעדכן את השורה הקיימת; ערך שהשתנה — לא כותבים", async () => {
   const s = setup();
-  assert.equal((await s.client.setFixed({ item: "משכנתא", mi: mi(2026, 3), amount: 5300, expected: 5200 })).status, "ok");
-  assert.equal(s.fake.tabs["מקומות וייעודים"].length, 7);
-  assert.equal(s.fake.tabs["מקומות וייעודים"][6][3], 5300);
-  assert.equal((await s.client.setFixed({ item: "משכנתא", mi: mi(2026, 3), amount: 1, expected: 5200 })).status, "conflict");
+  const rows = s.fake.tabs["מקומות וייעודים"].length;
+  assert.equal((await s.client.setFixed({ item: "משכנתא", mi: mi(2026, 3), amount: 4888, expected: 4666 })).status, "ok");
+  assert.equal(s.fake.tabs["מקומות וייעודים"].length, rows); // לא נוספה שורה
+  assert.equal(s.fake.tabs["מקומות וייעודים"][6][3], 4888);
+  assert.equal((await s.client.setFixed({ item: "משכנתא", mi: mi(2026, 3), amount: 1, expected: 4666 })).status, "conflict");
   assert.equal((await s.client.setFixed({ item: "משכורת א", mi: mi(2026, 3), amount: 1, expected: null })).status, "invalid");
 });
 
 test("סכום קבוע: טבלה מלאה", async () => {
   const s = setup();
   const t = s.fake.tabs["מקומות וייעודים"];
-  while (t.length < 60) t.push(["", "", "אחר", 1, 1]);
-  assert.equal((await s.client.setFixed({ item: "משכנתא", mi: mi(2026, 5), amount: 1, expected: 5200 })).status, "full");
+  while (t.length < 60) t.push([]);
+  // כל שורה בטבלת הסכומים הקבועים (עמודות C–E) תפוסה
+  for (const row of t.slice(3)) if (!row[2]) { row[0] ??= ""; row[1] ??= ""; row[2] = "אחר"; row[3] = 1; row[4] = 1; }
+  assert.equal((await s.client.setFixed({ item: "משכנתא", mi: mi(2026, 5), amount: 1, expected: 4666 })).status, "full");
 });
 
 test("נוספות: הוספה, תווית חדשה, ונוסחה כתווית נדחית", async () => {
   const s = setup();
-  const entry = { serial: serialOfDate(2026, 3, 3), type: "הוצאה", label: "רכב", amount: 80, note: "" };
+  const entry = { serial: serialOfDate(2026, 3, 3), type: "הוצאה", label: "אופניים", amount: 80, note: "" };
   assert.equal((await s.client.saveExtra({ entry: { ...entry, label: "=1" }, newLabel: true })).status, "invalid");
   assert.equal((await s.client.saveExtra({ entry: { ...entry, label: "מציאות" }, newLabel: true })).status, "invalid");
   assert.equal((await s.client.saveExtra({ entry })).status, "invalid"); // לא ברשימה
   assert.equal(s.writes().length, 0);
   assert.equal((await s.client.saveExtra({ entry, newLabel: true })).status, "ok");
-  assert.equal(s.fake.tabs["מקומות וייעודים"][5][7], "רכב");
-  assert.deepEqual(s.fake.tabs["הכנסות והוצאות נוספות"].at(-1), [entry.serial, "הוצאה", "רכב", 80, "", "אפליקציה 05/04/2026"]);
+  assert.equal(s.fake.tabs["מקומות וייעודים"][5][7], "אופניים");
+  assert.deepEqual(s.fake.tabs["הכנסות והוצאות נוספות"].at(-1), [entry.serial, "הוצאה", "אופניים", 80, "", "אפליקציה 05/04/2026"]);
 });
 
 test("נוספות: עריכה ומחיקה לפי התוכן; שורה שהשתנתה — לא כותבים", async () => {
